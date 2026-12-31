@@ -40,11 +40,11 @@ Linux 在 Redis 7.0.15 上通过客户端与会话层 28 项测试及 4 次网�
 
 Intel Mac 和性能对照使用常规 release 构建。为控制本机并行构建的资源开销，arm64、Linux 和 Windows 验收包使用 `CARGO_PROFILE_RELEASE_OPT_LEVEL=1`。Windows 目标为 `x86_64-pc-windows-gnu`。在临时源码副本中调整 GPUI 的构建步骤，使用 D3DCompileFromFile 编译相同的 HLSL 入口，通过 windres 链入应用图标。项目依赖和原生 Windows 工作流仍使用上游构建步骤。仅在临时构建与测试环境中使用了本机 Windows 系统库，ZIP 未包含系统 DLL。
 
-## 未验证项与发布条件
+## 本地构建时的未验证项
 
 - Windows 便携包仅供测试。Wine 9 最初缺少 ICU，补充测试运行库后，内置 DirectWrite 无法提供 GPUI 需要的字体集合接口。改用本机 DirectWrite 后，Wine 未实现 `NtAlpcConnectPort`，启动仍未通过。需用原生 Windows 验证便携版、MSVC 构建、安装、旧版升级、连接、读写、断线重连和卸载。
 - Apple Silicon 需实机启动并验证编辑和升级。Linux 需补实体桌面交互。各平台仍需验证真实系统凭据跨版本保留、持续高负载和多日运行。
-- Mac 使用本地临时签名，未做 Developer ID 签名和 Apple 公证。Windows 未签名。仓库没有远端，托管工作流尚未运行。所有产物只在本地生成，未对外发布。
+- Mac 使用本地临时签名，未做 Developer ID 签名和 Apple 公证。Windows 未签名。以上数据记录本地构建。托管构建见 [GitHub Actions](https://github.com/ideal-jun/RD/actions/workflows/desktop.yml)，下载与校验以 [GitHub Release](https://github.com/ideal-jun/RD/releases/tag/v1.0.0) 为准。
 
 ## 瘦身前的性能
 
@@ -86,7 +86,7 @@ python3 tests/performance.py --seconds 600
 python3 tests/performance.py "$OLD" "$NEW" "$NEW" "$OLD"
 ```
 
-基准脚本需要 Unix 环境、Python 3、Redis 7 及以上版本和 redis-cli。旧版基准使用同一份 `crates/redis_client/examples/latency.rs` 在 v0.11 源码上编译。集成测试另需支持 TLS 的 Redis 和 openssl。可选测试见 [开发说明](../README.md)。
+基准脚本需要 Unix 环境、Python 3、Redis 7 及以上版本和 redis-cli。旧版基准使用同一份 `crates/redis_client/examples/latency.rs` 在 v0.11 源码上编译。集成测试另需支持 TLS 的 Redis 和 openssl。可选测试见 [开发说明](guide.md)。
 
 ```sh
 # macOS 在临时目录中验证已安装副本。提供旧应用路径时追加升级测试

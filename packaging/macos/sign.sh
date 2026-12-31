@@ -13,7 +13,13 @@ lipo "$app/Contents/MacOS/RD" -verify_arch "$arch"
 codesign --verify --deep --strict "$app"
 work=$(mktemp -d "${RUNNER_TEMP:?}/rd-sign.XXXXXXXX")
 chain="$work/signing.keychain-db"
+original=()
+while IFS= read -r item; do
+  original+=("$item")
+done < <(security list-keychains -d user | sed -E 's/^[[:space:]]*"(.+)"$/\1/')
+: "${original[0]:?Unable to read user keychains}"
 cleanup() {
+  security list-keychains -d user -s "${original[@]}" || echo "Could not restore keychain search list" >&2
   security delete-keychain "$chain" >/dev/null 2>&1 || true
   rm -rf "$work"
 }
@@ -23,6 +29,7 @@ printf %s "$ASC_KEY_BASE64" | base64 -D > "$work/key.p8"
 unset MAC_CERT_P12_BASE64 ASC_KEY_BASE64
 password=$(openssl rand -hex 32)
 security create-keychain -p "$password" "$chain"
+security list-keychains -d user -s "$chain" "${original[@]}"
 security set-keychain-settings -lut 7200 "$chain"
 security unlock-keychain -p "$password" "$chain"
 security import "$work/id.p12" -P "$MAC_CERT_PASSWORD" -k "$chain" -T /usr/bin/codesign

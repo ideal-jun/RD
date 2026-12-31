@@ -68,8 +68,17 @@ def fixture(case, binary):
             cli(3, "CLUSTER", "MEET", "127.0.0.1", port)
             until(lambda: primary in cli(3, "CLUSTER", "NODES"))
             cli(3, "CLUSTER", "REPLICATE", primary)
+            replica = cli(3, "CLUSTER", "MYID")
+            # Redis 7 can finish replication before the primary knows that
+            # this node is its replica. It then ignores the failover request.
+            def ready_for_failover(n):
+                nodes = cli(n, "CLUSTER", "NODES").splitlines()
+                return ("cluster_state:ok" in cli(n, "CLUSTER", "INFO")
+                        and any(row[0] == replica and row[3] == primary
+                                and row[7] == "connected" for row in map(str.split, nodes)))
+
             until(lambda: "master_link_status:up" in cli(3, "INFO", "replication")
-                  and all("cluster_state:ok" in cli(n, "CLUSTER", "INFO") for n in range(4)))
+                  and all(ready_for_failover(n) for n in range(4)))
         elif case=="sentinel":
             redis(0,"--repl-diskless-sync-delay","0")
             redis(1,"--replicaof","127.0.0.1",port)

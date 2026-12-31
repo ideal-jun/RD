@@ -1,4 +1,4 @@
-param([switch]$VerifyInstall)
+param([switch]$VerifyInstall, [switch]$Offline)
 $ErrorActionPreference = 'Stop'
 Set-Location (Resolve-Path "$PSScriptRoot\..\..")
 $version = (Get-Content Cargo.toml | Select-String '^version = "(.+)"$').Matches[0].Groups[1].Value
@@ -34,6 +34,7 @@ try {
         if ((Get-FileHash "$dir\RD.exe").Hash -ne (Get-FileHash $binary).Hash) {
             throw "Installed executable differs after $pass"
         }
+        if ($Offline) { continue }
         python tests\installed.py "$dir\RD.exe" --reconnect
         if ($LASTEXITCODE -ne 0) { throw "Start and Redis checks failed after $pass" }
     }

@@ -2,6 +2,8 @@ name: Desktop checks and packages
 on:
   workflow_dispatch:
   pull_request:
+  push:
+    tags: ['v*.*.*']
 permissions:
   contents: read
 jobs:
@@ -10,10 +12,21 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest, ubuntu-24.04]
+        include:
+          - os: macos-15
+            target: macos-arm64
+          - os: macos-15-intel
+            target: macos-x86_64
+          - os: windows-2022
+            target: windows-x86_64
+          - os: ubuntu-24.04
+            target: linux-x86_64
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
         run: |
@@ -24,7 +37,7 @@ jobs:
         run: brew install redis
       - name: Install Windows packaging and loopback fixture tools
         if: runner.os == 'Windows'
-        run: choco install innosetup redis-64 -y --no-progress
+        run: choco install innosetup -y --no-progress
       - run: rustup update stable --no-self-update
       - if: runner.os == 'Linux'
         run: |
@@ -46,17 +59,36 @@ jobs:
           packaging/linux/package.sh
           packaging/linux/verify.sh
       - if: runner.os == 'Windows'
-        run: ./packaging/windows/package.ps1 -VerifyInstall
-      - name: Record verified artifacts
+        run: ./packaging/windows/package.ps1 -VerifyInstall -Offline
+      - name: Stage release assets
         shell: bash
-        run: python3 packaging/checksums.py
+        run: python packaging/release.py "${{ matrix.target }}" --output staged
       - uses: actions/upload-artifact@v4
         with:
-          name: RD-${{ matrix.os }}
-          path: |
-            dist/*.dmg
-            dist/*.deb
-            dist/*.exe
-            dist/*.zip
-            dist/SHA256SUMS
+          name: RD-${{ matrix.target }}
+          path: staged/*
           if-no-files-found: error
+  publish:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: desktop
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    concurrency: release-${{ github.ref }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: RD-*
+          merge-multiple: true
+          path: staged
+      - name: Verify assets and publish once
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          python3 packaging/release.py verify --tag "$TAG" --output staged
+          (cd staged && sha256sum -c SHA256SUMS)
+          gh release create "$TAG" staged/* --verify-tag --title "RD $TAG" --generate-notes

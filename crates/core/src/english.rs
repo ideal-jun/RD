@@ -1,5 +1,12 @@
 // Only application-owned strings are looked up. Formatted text uses tf! at the call site.
 pub(super) static TEXT: &[(&str, &str)] = &[
+    ("数据", "Data"),
+    ("新建", "New"),
+    ("最近", "Recent"),
+    ("学习", "Learn"),
+    ("格式化", "Format"),
+    ("复制", "Copy"),
+    ("已保存", "Saved"),
     (
         "当前列表未加载此 Key，请检查筛选条件或加载更多",
         "Key not loaded. Check filters or load more keys.",
@@ -368,14 +375,14 @@ pub(super) static TEXT: &[(&str, &str)] = &[
         "Key gone. No action taken. Draft retained.",
     ),
     ("搜命令或中文用途", "Search commands or topics"),
-    ("搜索名称或命令", "Find name or command"),
+    ("搜索名称或命令", "Name or command"),
     ("已添加到收藏", "Added to favorites"),
     ("已取消收藏", "Removed from favorites"),
     ("已清空当前 DB 的历史记录", "DB history cleared"),
     ("无法加载 RD 图标", "Cannot load RD icon"),
     ("无法打开 RD", "Cannot open RD"),
     ("就绪", "Ready"),
-    ("搜索 Key 或模式", "Search keys or patterns"),
+    ("搜索 Key 或模式", "Search keys"),
     (
         "输入命令，如 GET order:1042",
         "Enter a command, e.g. GET order:1042",
@@ -1131,7 +1138,11 @@ pub(super) static TEXT: &[(&str, &str)] = &[
     ("平铺", "Flat"),
     ("全部展开", "Expand all"),
     ("全部折叠", "Collapse all"),
-    ("反转名称排序", "Reverse name order"),
+    ("列表操作", "List actions"),
+    ("批量选择", "Select multiple"),
+    ("名称升序", "Sort by name A–Z"),
+    ("名称降序", "Sort by name Z–A"),
+    ("Key 操作", "Key actions"),
     ("暂无搜索记录", "No searches yet"),
     ("最近搜索", "Recent searches"),
     (

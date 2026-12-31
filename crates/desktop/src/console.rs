@@ -69,6 +69,12 @@ impl Console {
     }
 }
 impl Desk {
+    pub fn script_visible(&self) -> bool {
+        self.tab == Tab::Console && self.console.multi
+    }
+    pub fn console_visible(&self) -> bool {
+        self.tab == Tab::Console || (self.tab == Tab::Data && self.dock == Some(Dock::Console))
+    }
     pub fn console_mode(&mut self, multi: bool, w: &mut Window, cx: &mut Cx) {
         self.console.multi = multi;
         self.completion = None;
@@ -90,7 +96,7 @@ impl Desk {
     }
     pub fn console_key(&mut self, event: &KeyDownEvent, w: &mut Window, cx: &mut Cx) {
         let key = event.keystroke.key.as_str();
-        if self.console.multi
+        if self.script_visible()
             || !matches!(key, "up" | "down")
             || event.keystroke.modifiers != Modifiers::default()
             || !self.cmd.read(cx).focus_handle(cx).is_focused(w)
@@ -118,7 +124,7 @@ impl Desk {
         if self.learn.visible()
             || self.confirm.is_some()
             || self.db_picker.is_some()
-            || self.tab != Tab::Console
+            || !self.console_visible()
             || self.console.running.is_some()
             || self.active.is_none()
         {
@@ -126,7 +132,7 @@ impl Desk {
         }
         self.completion = None;
         self.console.recall.reset();
-        let multi = self.console.multi;
+        let multi = self.script_visible();
         let text = if multi {
             self.console.script.read(cx).value().to_string()
         } else {

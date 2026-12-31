@@ -49,6 +49,51 @@ fn comparison(title: &str, result: Option<bool>) -> Div {
     badge(format!("{title} {label}"), color).text_size(px(11.))
 }
 impl Desk {
+    pub(super) fn dock_history(&self, c: &mut Cx) -> Div {
+        let j = &self.journal;
+        let mut body = col().id("dock-history").overflow_y_scroll().flex_1();
+        if let Some(error) = &j.error {
+            body = body.child(notice(error.clone()));
+        }
+        if let Some(data) = &j.data {
+            for record in &data.rows {
+                let r = &record.receipt;
+                let id = r.id;
+                body = body.child(
+                    clickable(format!("dock-receipt-{id}"), c, move |s, w, c| {
+                        if !s.journal.pending {
+                            s.tab = Tab::Journal;
+                            s.journal.filter = Filter::All;
+                            set(&s.journal.query, "", w, c);
+                            s.journal.filter_rows(c);
+                            s.journal.select(Some(id));
+                            w.focus(&s.focus, c);
+                        }
+                    })
+                    .h(px(32.))
+                    .flex_shrink_0()
+                    .px_3()
+                    .gap_3()
+                    .hover(|r| r.bg(palette::rgb(HOVER)))
+                    .child(muted(stamp(r.at, "%m-%d %H:%M:%S")))
+                    .child(label(r.operation.clone()))
+                    .child(mono(r.scope.clone()).flex_1().truncate())
+                    .child(outcome(r.state)),
+                );
+            }
+        }
+        if j.error.is_none() && j.data.as_ref().is_none_or(|h| h.rows.is_empty()) {
+            body = body.child(
+                muted(if j.pending {
+                    tr("正在读取记录")
+                } else {
+                    tr("还没有写入记录")
+                })
+                .p_3(),
+            );
+        }
+        col().flex_1().child(body)
+    }
     pub(super) fn journal_view(&self, c: &mut Cx) -> Div {
         let j = &self.journal;
         let data = j.data.as_ref();

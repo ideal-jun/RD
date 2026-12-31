@@ -166,33 +166,10 @@ impl Desk {
             .flex_shrink_0()
             .gap_3()
             .child(
-                row()
-                    .size(px(40.))
-                    .flex_shrink_0()
-                    .justify_center()
-                    .rounded(px(11.))
-                    .bg(if self.err {
-                        rgba(0xff81811c)
-                    } else {
-                        palette::rgb(SELECT)
-                    })
-                    .child(glyph(
-                        if self.err {
-                            "circle-alert"
-                        } else if exists {
-                            "server-cog"
-                        } else {
-                            "database-plus"
-                        },
-                        21.,
-                        if self.err { RED } else { BLUE },
-                    )),
-            )
-            .child(
                 col()
                     .flex_1()
                     .gap_1()
-                    .child(heading(title))
+                    .child(heading(title).text_size(px(25.)))
                     .when(self.err, |r| {
                         let detail = preview(&self.status, 640);
                         r.child(
@@ -221,39 +198,41 @@ impl Desk {
         let mut form = col()
             .w_full()
             .flex_shrink_0()
-            .gap(px(19.))
+            .gap(px(17.))
             .child(
-                row().gap(px(10.)).children(
-                    [
-                        (Mode::Single, "database"),
-                        (Mode::Sentinel, "radio-tower"),
-                        (Mode::Cluster, "network"),
-                    ]
-                    .into_iter()
-                    .map(|(mode, icon)| {
-                        let on = mode == p.mode;
-                        let color = if on { BLUE } else { 0xb9c2d1 };
-                        clickable(mode.label(), cx, move |s, _, _| {
-                            s.settings.p.mode = mode;
-                            if mode != Mode::Single {
-                                s.settings.p.ssh = false;
-                            }
-                        })
-                        .flex_1()
-                        .h(px(45.))
-                        .px(px(13.))
-                        .gap(px(9.))
-                        .rounded(px(8.))
-                        .border_1()
-                        .border_color(palette::rgb(if on { 0x517fce } else { LINE }))
-                        .bg(palette::rgb(if on { SELECT } else { PANEL }))
-                        .when(!on, |r| r.hover(|r| r.bg(palette::rgb(0x292e39))))
-                        .child(glyph(icon, 16., color))
-                        .child(label(mode.label()).text_color(palette::rgb(color)))
-                        .child(spacer())
-                        .when(on, |r| r.child(glyph("circle-check", 15., BLUE)))
-                    }),
-                ),
+                row()
+                    .w_full()
+                    .p(px(3.))
+                    .rounded(px(8.))
+                    .bg(palette::rgb(CTRL))
+                    .gap(px(3.))
+                    .children(
+                        [
+                            (Mode::Single, "database"),
+                            (Mode::Sentinel, "radio-tower"),
+                            (Mode::Cluster, "network"),
+                        ]
+                        .into_iter()
+                        .map(|(mode, icon)| {
+                            let on = mode == p.mode;
+                            let color = if on { BRAND } else { MUTED };
+                            clickable(mode.label(), cx, move |s, _, _| {
+                                s.settings.p.mode = mode;
+                                if mode != Mode::Single {
+                                    s.settings.p.ssh = false;
+                                }
+                            })
+                            .flex_1()
+                            .h(px(32.))
+                            .justify_center()
+                            .gap_2()
+                            .rounded(px(6.))
+                            .when(on, |r| r.bg(palette::rgb(BG)))
+                            .when(!on, |r| r.hover(|r| r.bg(palette::rgb(HOVER))))
+                            .child(glyph(icon, 15., color))
+                            .child(label(mode.label()).text_color(palette::rgb(color)))
+                        }),
+                    ),
             )
             .child(
                 row()
@@ -287,13 +266,7 @@ impl Desk {
                         r.child(div().w(px(84.)).child(f.field("db", tr("默认 DB"))))
                     }),
             )
-            .child(
-                row()
-                    .gap_2()
-                    .pt_1()
-                    .child(label(tr("安全与连接")))
-                    .child(div().ml_2().h(px(1.)).flex_1().bg(palette::rgb(EDGE))),
-            )
+            .child(row().h(px(1.)).bg(palette::rgb(EDGE)).mt_1())
             .child(
                 row()
                     .gap_4()
@@ -375,10 +348,37 @@ impl Desk {
             .child(
                 btn("test", "", false, cx, |s, w, c| s.form_action("test", w, c))
                     .h(px(35.))
-                    .child(glyph("zap", 14., BLUE))
+                    .child(glyph("zap", 14., MUTED))
                     .child(tr("测试连接")),
             )
-            .child(spacer())
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .px_2()
+                    .when(!self.err, |r| {
+                        let status = if let Some(e) = &self.storage_error {
+                            e.as_str()
+                        } else if self.catalog_pending.is_some() {
+                            tr("处理中…")
+                        } else if self.status == tr("连接设置") || self.status == title {
+                            ""
+                        } else {
+                            &self.status
+                        };
+                        let text = status.to_owned();
+                        r.child(
+                            muted(status)
+                                .truncate()
+                                .id("form-status")
+                                .when(self.storage_error.is_some(), |v| {
+                                    v.text_color(palette::rgb(AMBER))
+                                })
+                                .tooltip(move |w, c| Tooltip::new(text.clone()).build(w, c)),
+                        )
+                    }),
+            )
             .child(
                 btn("save-profile", tr("保存配置"), false, cx, |s, w, c| {
                     s.form_action("save", w, c)
@@ -408,10 +408,11 @@ impl Desk {
         col().size_full().items_center().child(
             col()
                 .size_full()
-                .max_w(px(742.))
+                .max_w(px(760.))
                 .pl(px(32.))
                 .pr(px(16.))
-                .py(px(28.))
+                .pt(px(44.))
+                .pb(px(24.))
                 .gap(px(19.))
                 .child(div().flex_shrink_0().pr(px(16.)).child(header))
                 .child(
@@ -446,15 +447,11 @@ fn toggle(
         }
     })
     .flex_1()
-    .h(px(59.))
-    .px_3()
-    .rounded(px(9.))
-    .border_1()
-    .border_color(palette::rgb(EDGE))
+    .h(px(42.))
     .gap(px(10.))
-    .bg(palette::rgb(PANEL))
-    .hover(|r| r.bg(palette::rgb(0x242934)))
-    .child(glyph(icon, 16., if on { BLUE } else { MUTED }))
+    .rounded_md()
+    .hover(|r| r.bg(palette::rgb(CTRL)))
+    .child(glyph(icon, 16., if on { BRAND } else { MUTED }))
     .child(
         col()
             .gap(px(3.))
@@ -468,7 +465,7 @@ fn toggle(
             .h(px(18.))
             .rounded_full()
             .px(px(2.))
-            .bg(palette::rgb(if on { 0x467cf0 } else { 0x434b5b }))
+            .bg(palette::rgb(if on { PRIMARY } else { 0x434b5b }))
             .when(on, |r| r.justify_end())
             .child(div().rounded_full().size(px(14.)).bg(palette::rgb(if on {
                 0xffffff

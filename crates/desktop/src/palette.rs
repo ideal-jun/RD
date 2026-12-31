@@ -58,19 +58,24 @@ pub fn rgb(dark: u32) -> gpui_kit::Rgba {
 fn light(dark: u32) -> u32 {
     use crate::views::*;
     match dark {
-        BG => 0xf7f9fc,
+        BG => 0xffffff,
+        BRAND => 0xc63f34,
+        PICK => 0xffe9e4,
+        RAIL_FG => 0x505b6d,
+        RAIL_HOVER => 0xdfe4ed,
+        RAIL_SELECTED => light(PICK),
+        RAIL_ACCENT => 0xaf3027,
         CODE => 0xffffff,
         PANEL | 0x222630 => 0xffffff,
-        SIDE => 0xf1f4f9,
-        0x181b22 => 0xfafcff,
-        CTRL => 0xedf1f7,
-        HOVER | 0x343b49 | 0x242934 | 0x292e39 | 0x344361 => 0xdfe8f6,
+        SIDE => 0xf6f7f9,
+        CTRL => 0xf2f3f6,
+        HOVER | 0x343b49 | 0x242934 | 0x292e39 | 0x344361 => 0xeceff4,
         LINE | 0x303541 => 0xc7d2e2,
-        EDGE => 0xdde4ee,
+        EDGE => 0xe4e7ec,
         SELECT | 0x324a72 => 0xddeaff,
         0x1c212d => 0xf2f6fd,
-        FG | 0xf5f8ff => 0x192435,
-        MUTED | 0x69758b | 0x738099 | 0x69768f => 0x53637a,
+        FG | 0xf5f8ff => 0x202631,
+        MUTED | 0x69758b | 0x738099 | 0x69768f => 0x626c7e,
         BLUE | 0x91c2ff | 0x80aaff | 0x80a9ff => 0x235ac2,
         RED | 0xff7373 => 0xc22e44,
         AMBER | 0xffbd83 => 0x98520a,
@@ -115,6 +120,22 @@ mod tests {
             }
         };
         0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
+    }
+
+    #[test]
+    fn rail_icons_stay_readable_on_workspace_background() {
+        use crate::views::{RAIL_ACCENT, RAIL_FG, RAIL_HOVER, RAIL_SELECTED};
+        assert!(luminance(light(BG)) > 0.8);
+        assert!(luminance(BG) < 0.1);
+        for (bg, fg) in [
+            (BG, RAIL_FG),
+            (RAIL_HOVER, RAIL_FG),
+            (RAIL_SELECTED, FG),
+            (RAIL_SELECTED, RAIL_ACCENT),
+        ] {
+            assert!((luminance(fg) + 0.05) / (luminance(bg) + 0.05) >= 4.5);
+            assert!((luminance(light(bg)) + 0.05) / (luminance(light(fg)) + 0.05) >= 4.5);
+        }
     }
 
     #[test]

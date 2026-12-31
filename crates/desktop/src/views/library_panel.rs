@@ -12,7 +12,7 @@ fn metadata(item: &Item) -> (&'static str, u32, String) {
     }
 }
 impl Desk {
-    pub(super) fn open_section(
+    pub(crate) fn open_section(
         &mut self,
         section: Section,
         kind: usize,
@@ -30,38 +30,36 @@ impl Desk {
         w.focus(&self.focus, c);
     }
     pub(super) fn shelf_tabs(&self, c: &mut Cx) -> Div {
-        let mut group = row()
-            .mx_3()
-            .mb_2()
-            .p(px(3.))
-            .rounded_md()
-            .bg(palette::rgb(CODE))
-            .border_1()
-            .border_color(palette::rgb(EDGE))
-            .gap_1()
-            .flex_shrink_0();
-        for (section, name, icon) in [
-            (Section::Keys, tr("全部"), "database"),
-            (Section::Favorites, tr("收藏"), "star"),
-            (Section::Recent, tr("历史"), "rotate-ccw-clock"),
+        let mut group = row().flex_1().min_w_0().gap_1();
+        for (section, name) in [
+            (Section::Keys, tr("全部")),
+            (Section::Favorites, tr("收藏")),
+            (Section::Recent, tr("最近")),
         ] {
             let on = self.shelf.section == section;
-            let color = if on { BLUE } else { MUTED };
+            let color = if on { FG } else { MUTED };
             group = group.child(
                 clickable(format!("shelf-{name}"), c, move |s, w, c| {
                     s.open_section(section, 0, w, c)
                 })
-                .flex_1()
-                .h(px(26.))
+                .h(px(38.))
+                .px_1()
                 .gap_1()
                 .text_size(px(12.))
                 .text_color(palette::rgb(color))
                 .justify_center()
-                .rounded(px(5.))
-                .when(on, |r| r.bg(palette::rgb(SELECT)))
-                .when(!on, |r| r.hover(|r| r.bg(palette::rgb(HOVER))))
-                .child(glyph(icon, 13., color))
-                .child(name),
+                .border_b_2()
+                .border_color(if on { palette::rgb(BRAND) } else { rgba(0) })
+                .when(on, |r| r.font_weight(FontWeight::SEMIBOLD))
+                .when(!on, |r| r.hover(|r| r.text_color(palette::rgb(FG))))
+                .child(name)
+                .when(section == Section::Keys, |r| {
+                    let count = self.keys.len().to_string();
+                    r.flex_shrink(1.)
+                        .min_w_0()
+                        .child(muted(count.clone()).text_size(px(11.)).truncate())
+                        .tooltip(move |w, c| Tooltip::new(count.clone()).build(w, c))
+                }),
             );
         }
         group
@@ -240,49 +238,38 @@ impl Desk {
             );
         }
         let persistent = self.is_saved() && self.store.is_some();
-        col()
-            .flex_1()
-            .child(
-                div().px_3().child(
-                    Input::new(&self.shelf.filter)
-                        .cleanable(true)
-                        .prefix(glyph("search", 14., MUTED)),
-                ),
-            )
-            .child(filters)
-            .child(list)
-            .child(
-                row()
-                    .h(px(40.))
-                    .px_3()
-                    .gap_1()
-                    .border_t_1()
-                    .border_color(palette::rgb(EDGE))
-                    .child(
-                        muted(tf!(
-                            "{count} 项  ·  {}",
-                            "{count} items  ·  {}",
-                            if persistent {
-                                tr("保存在本机")
-                            } else {
-                                tr("仅本次连接")
-                            }
-                        ))
-                        .text_size(px(11.))
-                        .truncate(),
-                    )
-                    .child(spacer())
-                    .when(recent && !lib.recent.is_empty(), |r| {
-                        r.child(tool(
-                            "forget-all",
-                            "trash",
-                            tr("清空此连接的历史记录"),
-                            MUTED,
-                            c,
-                            |s, _, _| s.confirm = Some(Confirm::ClearHistory),
-                        ))
-                    }),
-            )
+        col().flex_1().child(filters).child(list).child(
+            row()
+                .h(px(40.))
+                .px_3()
+                .gap_1()
+                .border_t_1()
+                .border_color(palette::rgb(EDGE))
+                .child(
+                    muted(tf!(
+                        "{count} 项  ·  {}",
+                        "{count} items  ·  {}",
+                        if persistent {
+                            tr("保存在本机")
+                        } else {
+                            tr("仅本次连接")
+                        }
+                    ))
+                    .text_size(px(11.))
+                    .truncate(),
+                )
+                .child(spacer())
+                .when(recent && !lib.recent.is_empty(), |r| {
+                    r.child(tool(
+                        "forget-all",
+                        "trash",
+                        tr("清空此连接的历史记录"),
+                        MUTED,
+                        c,
+                        |s, _, _| s.confirm = Some(Confirm::ClearHistory),
+                    ))
+                }),
+        )
     }
     pub(super) fn favorite_button(
         &self,

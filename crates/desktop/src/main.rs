@@ -48,7 +48,7 @@ mod rows;
 mod tabs;
 mod views;
 use desk_redis_client::Expiry;
-use key_ops::{ExpiryClock, KeyDialog, Popup};
+use key_ops::{ExpiryClock, KeyDialog, Popup, PopupKind};
 use tabs::Page;
 
 gpui_kit::actions!(redis_desk, [Quit]);
@@ -92,7 +92,7 @@ fn main() {
                 )),
                 titlebar: Some(TitlebarOptions {
                     title: Some(APP_NAME.into()),
-                    traffic_light_position: Some(point(px(15.), px(19.))),
+                    traffic_light_position: Some(point(px(10.), px(17.))),
                     appears_transparent: true,
                 }),
                 ..gpui_kit::component::TitleBar::window_options()
@@ -153,6 +153,11 @@ fn value_editor(w: &mut Window, cx: &mut Cx) -> Entity<EditorState> {
     editor
 }
 #[derive(PartialEq, Clone, Copy)]
+enum Dock {
+    Console,
+    Journal,
+}
+#[derive(PartialEq, Clone, Copy)]
 enum Tab {
     Home,
     Data,
@@ -205,6 +210,7 @@ struct Reads {
     observing: Option<u64>,
     jump_from: Option<usize>,
     scan: Option<u64>,
+    stats: Option<u64>,
     form: Option<u64>,
     reading_credentials: bool,
 }
@@ -218,7 +224,9 @@ impl Reads {
                 self.observing = None;
                 &mut self.document
             }
+            Req::KeyStats(..) => &mut self.stats,
             Req::Scan(..) | Req::Lookup(..) => {
+                self.stats = None;
                 self.jump_from = None;
                 &mut self.scan
             }
@@ -236,7 +244,12 @@ impl Reads {
         if ticket.is_none() {
             return true;
         }
-        for lane in [&mut self.document, &mut self.scan, &mut self.form] {
+        for lane in [
+            &mut self.stats,
+            &mut self.document,
+            &mut self.scan,
+            &mut self.form,
+        ] {
             if *lane == ticket {
                 *lane = None;
                 return true;
@@ -261,6 +274,7 @@ struct Desk {
     states: HashMap<String, ProfileState>,
     theme: palette::Choice,
     top_menu: Option<views::TopMenu>,
+    last_workspace: Option<u64>,
     nav_anchors: views::NavAnchors,
     quick: Option<views::QuickOpen>,
     refresh_menu: bool,
@@ -315,6 +329,7 @@ struct DatabaseView {
     search: key_ops::KeySearch,
     keys: key_tree::Browser,
     tools: management::DataTools,
+    dock: Option<Dock>,
     cmd: Field,
     console: console::Console,
     consumers: consumers::Consumers,
@@ -408,10 +423,15 @@ impl DatabaseView {
             }
             match event {
                 InputEvent::PressEnter { .. } => this.submit_search(cx),
-                InputEvent::Change if this.search.has_pending_input(&val(&field, cx)) => {
-                    this.reads.jump_from = None;
+                InputEvent::Focus => {
+                    this.tools.show_searches = !this.shelf.library.searches.is_empty()
                 }
-                InputEvent::Change => {}
+                InputEvent::Change => {
+                    this.tools.show_searches = false;
+                    if this.search.has_pending_input(&val(&field, cx)) {
+                        this.reads.jump_from = None;
+                    }
+                }
                 _ => return,
             }
             cx.notify();
@@ -422,7 +442,7 @@ impl DatabaseView {
                 return;
             }
             match event {
-                InputEvent::PressEnter { .. } if !this.console.multi => {
+                InputEvent::PressEnter { .. } if !this.script_visible() => {
                     this.execute(w, cx);
                     cx.notify()
                 }
@@ -455,6 +475,7 @@ impl DatabaseView {
             keys: key_tree::Browser::default(),
             tools: Default::default(),
             cmd,
+            dock: None,
             console: console::Console::new(w, cx),
             consumers: consumers::Consumers::new(w, cx),
             journal: journal::Journal::new(w, cx),
@@ -568,6 +589,20 @@ impl Desk {
                 if view
                     .update_in(cx, |this, w, cx| {
                         this.poll_page(w, cx);
+                        if tick != 0
+                            && this.busy == 0
+                            && this.active.is_some()
+                            && this.tab == Tab::Data
+                            && !this.learn.visible()
+                            && this.db_picker.is_none()
+                            && !this.tools.running()
+                            && this.shelf.section == library::Section::Keys
+                        {
+                            let keys = this.keys.missing_stats();
+                            if !keys.is_empty() {
+                                this.send(Req::KeyStats(keys));
+                            }
+                        }
                         if this.tab == Tab::Journal
                             && this.journal.check.is_some()
                             && this
@@ -580,7 +615,7 @@ impl Desk {
                             cx.notify();
                         }
                         if this.tools.running()
-                            || (this.tab == Tab::Console && this.console.running.is_some())
+                            || (this.console_visible() && this.console.running.is_some())
                         {
                             cx.notify();
                         }
@@ -700,6 +735,7 @@ impl Desk {
             states: HashMap::new(),
             theme,
             top_menu: None,
+            last_workspace: None,
             nav_anchors: Default::default(),
             quick: None,
             refresh_menu: false,
@@ -751,6 +787,7 @@ impl Desk {
         if matches!(r, Req::Connect(..) | Req::Disconnect) {
             self.busy = 0;
             self.reads.document = None;
+            self.reads.stats = None;
             self.reads.scan = None;
         }
         if matches!(r, Req::Get(..) | Req::Connect(..) | Req::Disconnect) {
@@ -934,6 +971,15 @@ impl Desk {
             Event::Finished(report) => self.finish_bulk(report, w, cx),
             Event::CopyReady(plan) => {
                 self.tools.sheet = Some(management::Sheet::Ready(plan, false));
+            }
+            Event::KeyStats(entries) => {
+                let now = std::time::Instant::now();
+                if self.keys.stats.len() > 512 {
+                    self.keys.stats.clear();
+                }
+                for (k, v) in entries {
+                    self.keys.stats.insert(k, (v, now));
+                }
             }
             Event::Batch(b) => {
                 let jump = self.reads.jump_from.take() == Some(self.page.id)
@@ -1485,6 +1531,14 @@ impl Desk {
 #[cfg(test)]
 mod tests {
     use super::{MemberMode, Profile, Reads, Req, Scan, Secrets};
+    #[test]
+    fn metadata_replies_expire_on_a_new_search() {
+        let mut reads = Reads::default();
+        let old = reads.issue(&Req::KeyStats(vec![b"a".to_vec()]));
+        let scan = reads.issue(&Req::Scan("*".into(), Scan::default(), Default::default()));
+        assert!(!reads.accept(old));
+        assert!(reads.accept(scan));
+    }
     #[test]
     fn abandoned_connection_tests_cannot_update_home_or_the_next_form() {
         let mut reads = Reads::default();

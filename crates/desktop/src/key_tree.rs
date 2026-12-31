@@ -28,6 +28,8 @@ pub struct Browser {
     keys: Vec<Vec<u8>>,
     kinds: HashMap<Vec<u8>, String>,
     rows: Vec<Row>,
+    pub visible: Range<usize>,
+    pub stats: HashMap<Vec<u8>, (desk_redis_client::KeyStats, std::time::Instant)>,
     layout: Layout,
     descending: bool,
     // Only store user overrides. Prefixes include the trailing colon.
@@ -37,6 +39,24 @@ pub struct Browser {
 }
 
 impl Browser {
+    pub fn missing_stats(&self) -> Vec<Vec<u8>> {
+        self.rows
+            .get(self.visible.clone())
+            .unwrap_or_default()
+            .iter()
+            .filter(|row| row.count == 0)
+            .map(|row| self.key(row))
+            .filter(|k| {
+                k.len() <= 4096
+                    && self
+                        .stats
+                        .get(*k)
+                        .is_none_or(|(_, at)| at.elapsed().as_secs() >= 30)
+            })
+            .take(64)
+            .map(<[u8]>::to_vec)
+            .collect()
+    }
     pub fn keys(&self) -> &[Vec<u8>] {
         &self.keys
     }
@@ -76,6 +96,7 @@ impl Browser {
 
     pub fn remove(&mut self, key: &[u8]) {
         if let Ok(index) = self.keys.binary_search_by(|k| k.as_slice().cmp(key)) {
+            self.stats.remove(key);
             self.kinds.remove(key);
             self.keys.remove(index);
             self.rebuild();
@@ -84,12 +105,16 @@ impl Browser {
 
     // An inactive DB only needs the layout and folder expansion preferences.
     pub fn release_results(&mut self) {
+        self.stats = HashMap::new();
+        self.visible = 0..0;
         self.keys = Vec::new();
         self.kinds = HashMap::new();
         self.rows = Vec::new();
     }
 
     pub fn clear(&mut self, reset_folders: bool) {
+        self.stats.clear();
+        self.visible = 0..0;
         self.keys.clear();
         self.kinds.clear();
         self.rows.clear();
@@ -332,6 +357,32 @@ mod tests {
                 )
             })
             .collect()
+    }
+    #[test]
+    fn metadata_is_limited_to_visible_keys_and_cleared_with_db() {
+        let mut b = Browser::default();
+        add(&mut b, &["user:1", "other", "third"]);
+        b.visible = 0..b.rows().len();
+        assert_eq!(
+            b.missing_stats(),
+            vec![b"other".to_vec(), b"third".to_vec()]
+        );
+        b.stats.insert(
+            b"other".to_vec(),
+            (Default::default(), std::time::Instant::now()),
+        );
+        assert_eq!(b.missing_stats(), vec![b"third".to_vec()]);
+        b.release_results();
+        assert!(b.stats.is_empty() && b.missing_stats().is_empty());
+        b.set_layout(Layout::Flat);
+        b.extend(
+            (0..100).map(|i| format!("key{i}").into_bytes()).collect(),
+            HashMap::new(),
+        );
+        b.visible = 0..100;
+        assert_eq!(b.missing_stats().len(), 64);
+        b.visible = 5..9;
+        assert_eq!(b.missing_stats().len(), 4);
     }
     #[test]
     fn unordered_overlapping_batches_merge_and_count_distinct_keys() {

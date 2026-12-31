@@ -226,6 +226,7 @@ impl Desk {
             let home = self.fresh(w, c);
             let session = std::mem::replace(&mut self.live, home);
             if session.can_resume() {
+                self.last_workspace = Some(session.uid);
                 self.parked.insert(session.uid, session);
             }
         }

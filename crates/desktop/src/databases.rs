@@ -298,6 +298,7 @@ impl Desk {
         let old = std::mem::replace(&mut self.live.database, next);
         self.other_dbs.insert(previous, old);
         self.reads.document = None;
+        self.reads.stats = None;
         self.reads.scan = None;
         self.key_scroll = UniformListScrollHandle::new();
         self.completion = None;
@@ -305,7 +306,10 @@ impl Desk {
             self.load_library();
         }
         w.focus(&self.focus, c);
-        if self.tab == Tab::Console {
+        if from_console && self.tab == Tab::Data {
+            self.dock = Some(Dock::Console);
+            self.console_mode(false, w, c);
+        } else if self.tab == Tab::Console {
             self.console_mode(self.console.multi, w, c);
         }
         self.refresh_instance_panel();

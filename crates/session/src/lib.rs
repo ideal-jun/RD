@@ -39,6 +39,7 @@ pub enum Request {
     Lock(bool),
     Scan(String, Scan, KeyFilter),
     Lookup(Vec<u8>, KeyFilter),
+    KeyStats(Vec<Vec<u8>>),
     Inspect(std::path::PathBuf),
     Destination(DestinationRequest),
     PrepareCopy(Destination, Vec<Vec<u8>>, String, bool, Arc<Progress>),
@@ -73,6 +74,7 @@ pub enum Event {
     SelectedDb(Result<u32>),
     Locked(bool),
     Batch(Batch),
+    KeyStats(Vec<(Vec<u8>, desk_redis_client::KeyStats)>),
     Preview(Arc<Archive>, std::path::PathBuf),
     Finished(Report),
     CopyReady(Box<Transfer>),
@@ -213,6 +215,7 @@ async fn run(
             }
             Event::Locked(a.guard.locked())
         }
+        R::KeyStats(keys) => Event::KeyStats(a.client.key_stats(keys).await),
         R::Lookup(key, filter) => Event::Batch(a.client.lookup(key, &filter).await?),
         R::Scan(pat, cursor, filter) => {
             Event::Batch(a.client.scan_filtered(&pat, cursor, &filter).await?)

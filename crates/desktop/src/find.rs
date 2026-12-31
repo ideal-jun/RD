@@ -50,6 +50,7 @@ impl Desk {
             return;
         }
         self.cancel_observation();
+        self.page.hash_expanded = true;
         if self.page.find.is_none() {
             let editor = self.page.editor.read(cx);
             let selected = editor

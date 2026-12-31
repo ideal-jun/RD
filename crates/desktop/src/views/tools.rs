@@ -106,7 +106,7 @@ impl Desk {
     }
 
     fn complete_command(&mut self, reverse: bool, w: &mut Window, cx: &mut Cx) {
-        if self.confirm.is_some() || self.tab != Tab::Console {
+        if self.confirm.is_some() || !self.console_visible() {
             return;
         }
         let field = self.cmd.read(cx);
@@ -322,6 +322,74 @@ impl Desk {
                     .text_size(px(11.))
                     .px_3()
                     .py_2(),
+            )
+    }
+    pub(super) fn dock_console(&self, cx: &mut Cx) -> Div {
+        let state = &self.console;
+        let output = col()
+            .flex_1()
+            .overflow_hidden()
+            .bg(palette::rgb(CODE))
+            .py_1();
+        let hint =
+            tr("Tab 补全 · ↑ ↓ 回填历史 · Enter 执行 · SELECT 切换工作区 DB，其余命令使用独立连接");
+        let output = match &state.result {
+            Some(r) if r.total == 0 => output.child(
+                mono(preview(&r.text, 500))
+                    .text_color(palette::rgb(RED))
+                    .px_3()
+                    .truncate(),
+            ),
+            Some(_) => output.child(
+                Editor::new(&state.output)
+                    .appearance(false)
+                    .bordered(false)
+                    .readonly(true)
+                    .h(relative(1.))
+                    .text_size(px(12.))
+                    .line_height(px(19.)),
+            ),
+            None => output.child(
+                muted(if state.running.is_some() {
+                    tr("等待响应…")
+                } else {
+                    hint
+                })
+                .px_3()
+                .truncate(),
+            ),
+        };
+        col()
+            .flex_1()
+            .child(output)
+            .when(self.completion.is_some(), |r| {
+                r.child(self.command_hints(cx))
+            })
+            .child(
+                row()
+                    .flex_shrink_0()
+                    .gap_2()
+                    .px_3()
+                    .py_1()
+                    .child(
+                        mono(format!("DB {}", self.active.as_ref().map_or(0, |p| p.db)))
+                            .text_color(palette::rgb(GREEN)),
+                    )
+                    .child(self.console_input(cx))
+                    .when_some(library::query(&val(&self.cmd, cx)), |r, item| {
+                        r.child(self.favorite_button("star-query", item, cx))
+                    })
+                    .child(btn(
+                        "dock-run",
+                        if state.running.is_some() {
+                            tr("执行中…")
+                        } else {
+                            tr("执行")
+                        },
+                        false,
+                        cx,
+                        |s, w, c| s.execute(w, c),
+                    )),
             )
     }
     fn console(&self, cx: &mut Cx) -> Div {

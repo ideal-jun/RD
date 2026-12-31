@@ -47,14 +47,31 @@ impl ExpiryClock {
         }
     }
 }
+#[derive(Clone, Copy, PartialEq)]
+pub enum PopupKind {
+    Key,
+    Folder,
+    Preview,
+    Browser,
+    Document,
+}
 pub struct Popup {
     pub position: Point<Pixels>,
     pub target: Vec<u8>,
-    pub folder: bool,
-    pub editor: bool,
+    pub kind: PopupKind,
 }
 #[derive(Clone, Copy, PartialEq)]
 pub enum MenuAction {
+    TreeView,
+    FlatView,
+    QuickOpen,
+    StartSelection,
+    ImportKeys,
+    ReverseSort,
+    ExpandAll,
+    CollapseAll,
+    Reveal,
+    DeleteDocument,
     Open,
     Decode(inspect::Mode),
     Pin,
@@ -192,7 +209,7 @@ impl Desk {
     pub fn open_popup(
         &mut self,
         target: Vec<u8>,
-        folder: bool,
+        kind: PopupKind,
         position: Point<Pixels>,
         w: &mut Window,
         cx: &mut Cx,
@@ -203,8 +220,7 @@ impl Desk {
         w.focus(&self.focus, cx);
         self.popup = Some(Popup {
             target,
-            folder,
-            editor: false,
+            kind,
             position,
         });
         cx.stop_propagation();
@@ -212,11 +228,30 @@ impl Desk {
     }
     pub fn menu_action(&mut self, action: MenuAction, key: Vec<u8>, w: &mut Window, cx: &mut Cx) {
         use MenuAction::*;
+        if self
+            .popup
+            .as_ref()
+            .is_some_and(|p| p.kind == PopupKind::Browser)
+            && self.shelf.section != library::Section::Keys
+            && action != QuickOpen
+        {
+            self.open_section(library::Section::Keys, 0, w, cx);
+        }
         self.popup = None;
         let text = std::str::from_utf8(&key)
             .ok()
             .filter(|s| !s.chars().any(char::is_control));
         match action {
+            TreeView => self.keys.set_layout(key_tree::Layout::Tree),
+            FlatView => self.keys.set_layout(key_tree::Layout::Flat),
+            QuickOpen => self.open_quick(w, cx),
+            StartSelection => self.tools.selecting = true,
+            ImportKeys => self.choose_import(w, cx),
+            ReverseSort => self.keys.reverse(),
+            ExpandAll | CollapseAll => self.keys.expand(action == ExpandAll),
+            Reveal => self.reveal_key(w, cx),
+            DeleteDocument if self.page.key.as_ref() == Some(&key) => self.submit(Edit::Delete, cx),
+            DeleteDocument => {}
             Favorite(true) if text.is_none() => self.fail(tr("目录名称含非文本字符，无法用于筛选")),
             Favorite(true) => self.favorite(Item::Folder(key)),
             Favorite(false) => self.favorite(Item::Key(key)),

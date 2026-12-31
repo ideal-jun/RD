@@ -114,7 +114,7 @@ impl Desk {
         };
         let mut card = col()
             .absolute()
-            .right(self.nav_anchors.db.offset())
+            .left(self.nav_anchors.db.offset())
             .top(px(super::navigation::BAR_HEIGHT))
             .w(px(244.))
             .p(px(6.))

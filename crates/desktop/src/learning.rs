@@ -190,7 +190,10 @@ impl Desk {
         }
         // Only resolve a known verb. No command arguments or connection
         // information enter the learning session, even for F1 on a live DB.
-        let doc = if self.tab == Tab::Console && !self.console.multi {
+        let doc = if self.console_visible()
+            && !self.script_visible()
+            && self.cmd.focus_handle(c).is_focused(w)
+        {
             self.cmd
                 .read(c)
                 .value()

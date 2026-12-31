@@ -11,6 +11,7 @@ pub(super) struct Page {
     last_used: std::time::Instant,
     pub preview: Option<Box<views::Viewer>>,
     pub hint: inspect::Hint,
+    pub hash_expanded: bool,
     pub inline: Option<Field>,
     pub grid: Option<grid::Grid>,
     pub find: Option<find::Find>,
@@ -76,6 +77,7 @@ impl Page {
             last_used: std::time::Instant::now(),
             preview: None,
             hint: Default::default(),
+            hash_expanded: false,
             inline: None,
             grid: None,
             find: None,
@@ -130,6 +132,12 @@ impl Page {
     }
     pub fn text(&self, cx: &App) -> String {
         self.with_text(cx, str::to_owned)
+    }
+    pub fn table_only(&self, cx: &App) -> bool {
+        !self.hash_expanded
+            && self.find.is_none()
+            && self.doc.as_ref().is_some_and(|d| d.kind == "hash")
+            && (self.inline.is_some() || !self.dirty(cx))
     }
     pub fn dirty(&self, cx: &App) -> bool {
         if let Some(g) = &self.grid {
@@ -351,7 +359,12 @@ impl Desk {
             && !self.parked.is_empty()
         {
             self.cycle_session(matches!(key, "[" | "{"), w, cx);
-        } else if self.tab == Tab::Console && self.active.is_some() {
+        } else if self.active.is_some()
+            && (self.tab == Tab::Console
+                || (self.console_visible()
+                    && self.cmd.focus_handle(cx).is_focused(w)
+                    && !(primary && matches!(key, "p" | "t" | "w"))))
+        {
             self.console_key(event, w, cx);
             return;
         } else if self.tab == Tab::Data && self.active.is_some() {

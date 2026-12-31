@@ -38,6 +38,16 @@ fn choices(query: &str, library: &Library, keys: &[Vec<u8>]) -> Vec<(Vec<u8>, &'
     items
 }
 
+pub(super) const QUICK_OPEN_ICON: &str = "scan-search";
+
+pub(super) fn quick_open_hint() -> &'static str {
+    if cfg!(target_os = "macos") {
+        tr("快速打开 Key · ⌘P")
+    } else {
+        tr("快速打开 Key · Ctrl+P")
+    }
+}
+
 impl Desk {
     pub(crate) fn open_quick(&mut self, w: &mut Window, c: &mut Cx) {
         if self.active.is_none() || self.tab != Tab::Data || self.pending.is_some() {
@@ -223,7 +233,7 @@ impl Desk {
     pub(super) fn refresh_options(&self, c: &mut Cx) -> Div {
         let mut card = col()
             .absolute()
-            .top(px(136.))
+            .top(px(195.))
             .right(px(61.))
             .w(px(166.))
             .p_1()

@@ -177,7 +177,10 @@ fn card_action(
         .justify_center()
         .rounded_md()
         .hover(|r| r.bg(palette::rgb(HOVER)))
-        .child(glyph(icon, 16., color))
+        .when(matches!(icon, "pencil" | "trash"), |r| {
+            r.invisible().group_hover("profile-row", |r| r.visible())
+        })
+        .child(glyph(icon, 15., color))
         .tooltip(move |w, c| Tooltip::new(title).build(w, c))
 }
 
@@ -284,6 +287,16 @@ impl Desk {
             .text_size(px(12.))
             .cleanable(true)
             .prefix(glyph("search", 14., MUTED))
+            .when(self.tab == Tab::Home, |i| {
+                i.suffix(
+                    muted(if cfg!(target_os = "macos") {
+                        "⌘K"
+                    } else {
+                        "Ctrl K"
+                    })
+                    .text_size(px(11.)),
+                )
+            })
     }
     fn entry_button(&self, entry: &Entry, compact: bool, cx: &mut Cx) -> Stateful<Div> {
         let p = entry.target();
@@ -342,8 +355,7 @@ impl Desk {
         }
         let mut summary = p.address.split(',').next().unwrap_or_default().to_string();
         if !compact {
-            summary.push_str(&format!("   ·   {}", p.mode.label()));
-            if p.mode == Mode::Sentinel {
+            if p.mode == Mode::Sentinel && !p.service.trim().is_empty() {
                 summary.push_str(&format!("   ·   {}", p.service));
             }
             if p.ssh {
@@ -364,7 +376,7 @@ impl Desk {
         .flex_shrink(1.)
         .min_w_0()
         .h_full()
-        .pl(px(if compact { 10. } else { 18. }))
+        .pl(px(10.))
         .pr(px(10.))
         .gap(px(if compact { 9. } else { 14. }))
         .rounded(px(8.))
@@ -380,7 +392,7 @@ impl Desk {
         .when(!compact, |r| {
             r.child(
                 row()
-                    .size(px(40.))
+                    .size(px(36.))
                     .flex_shrink_0()
                     .justify_center()
                     .rounded(px(10.))
@@ -398,7 +410,7 @@ impl Desk {
                         .gap_2()
                         .child(
                             label(preview(&p.name, 80))
-                                .text_size(px(if compact { 13. } else { 15. }))
+                                .text_size(px(if compact { 13. } else { 14. }))
                                 .truncate(),
                         )
                         .when(p.production, |r| r.child(badge(tr("生产"), RED)))
@@ -434,15 +446,15 @@ impl Desk {
                 ),
         )
         .when(!compact, |r| {
-            r.child(
-                row()
-                    .w(px(96.))
-                    .flex_shrink_0()
-                    .gap(px(7.))
-                    .child(dot(color))
-                    .child(muted(status).text_color(palette::rgb(color))),
-            )
-            .child(glyph("chevron-right", 15., MUTED))
+            r.child(muted(p.mode.label()).w(px(116.)).flex_shrink_0())
+                .child(
+                    row()
+                        .w(px(105.))
+                        .flex_shrink_0()
+                        .gap(px(7.))
+                        .child(dot(color))
+                        .child(muted(status).text_color(palette::rgb(color))),
+                )
         })
         .when(compact && current, |r| r.child(glyph("check", 15., BLUE)))
         .tooltip(move |w, c| Tooltip::new(detail.clone()).build(w, c))
@@ -454,21 +466,17 @@ impl Desk {
         let edit = p.clone();
         let selected = self.connections.selected.as_ref() == Some(&p.id);
         let mut card = row()
-            .h(px(72.))
+            .group("profile-row")
+            .h(px(70.))
             .w_full()
             .flex_shrink_0()
-            .border_1()
-            .border_color(palette::rgb(if selected { BLUE } else { EDGE }))
-            .bg(palette::rgb(if selected { SELECT } else { PANEL }))
-            .hover(|r| {
-                r.border_color(palette::rgb(0x80a9ff))
-                    .bg(palette::rgb(0x222630))
-            })
-            .rounded(px(11.))
-            .pr_3()
+            .rounded(px(9.))
+            .when(selected, |r| r.bg(palette::rgb(SELECT)))
+            .when(!selected, |r| r.hover(|r| r.bg(palette::rgb(CTRL))))
+            .pr_2()
             .gap_1()
-            .child(self.entry_button(entry, false, cx))
-            .child(divider().mr_2());
+            .child(self.entry_button(entry, false, cx));
+        let slot = || div().w(px(29.)).flex_shrink_0();
         if let Some(ws) = entry.session {
             let uid = ws.uid;
             let online = ws.active.is_some();
@@ -484,6 +492,8 @@ impl Desk {
                 cx,
                 move |s, w, c| s.disconnect_from_home(uid, false, w, c),
             ));
+        } else {
+            card = card.child(slot());
         }
         if !entry.temporary {
             card = card.child(card_action(
@@ -498,6 +508,8 @@ impl Desk {
                 cx,
                 move |s, _, _| s.favorite_profile(&id),
             ));
+        } else {
+            card = card.child(slot());
         }
         card = card.child(card_action(
             format!("edit-{}", p.id),
@@ -522,87 +534,90 @@ impl Desk {
                 cx,
                 move |s, w, c| s.request_remove(&id, w, c),
             ));
+        } else {
+            card = card.child(slot());
         }
         card
     }
-    pub(super) fn connections_home(&self, cx: &mut Cx) -> Div {
-        let mut entries = self.connection_entries(cx);
-        let empty = self.profiles.is_empty() && self.sessions().next().is_none();
-        let create = btn("add-profile", "", true, cx, new_connection)
-            .h(px(35.))
+    pub(super) fn home_empty(&self) -> bool {
+        self.profiles.is_empty() && self.sessions().next().is_none()
+    }
+
+    pub(super) fn create_connection_button(&self, cx: &mut Cx) -> Stateful<Div> {
+        btn("add-profile", "", true, cx, new_connection)
+            .h(px(33.))
             .px(px(14.))
             .child(glyph("plus", 15., 0xffffff))
-            .child(tr("新建连接"));
-        if empty {
+            .child(tr("新建连接"))
+    }
+
+    pub(super) fn connections_home(&self, cx: &mut Cx) -> Div {
+        let mut entries = self.connection_entries(cx);
+        if self.home_empty() {
+            static LOGO: LazyLock<Arc<Image>> = LazyLock::new(|| {
+                Arc::new(Image::from_bytes(
+                    ImageFormat::Png,
+                    include_bytes!("../../../../assets/redis-desk.png").to_vec(),
+                ))
+            });
             return col()
                 .size_full()
                 .items_center()
                 .justify_center()
                 .gap_3()
-                .child(
-                    row()
-                        .size(px(56.))
-                        .justify_center()
-                        .rounded(px(15.))
-                        .bg(palette::rgb(SELECT))
-                        .child(glyph("server", 27., BLUE)),
-                )
+                .child(img(Arc::clone(&LOGO)).size(px(84.)))
                 .child(heading(tr("添加第一个 Redis 连接")).mt_2())
                 .child(muted(tr("支持单实例、Sentinel 和 Cluster")))
-                .child(create.mt_3());
+                .child(self.create_connection_button(cx).mt_3());
         }
-        let mut filters = segments();
+        let mut filters = row().gap(px(22.));
         for (scope, id, title) in [
             (Scope::All, "scope-all", tr("全部")),
             (Scope::Favorites, "scope-starred", tr("收藏")),
             (Scope::Online, "scope-online", tr("已连接")),
         ] {
             let count = entries.iter().filter(|entry| scope.includes(entry)).count();
+            let on = self.connections.scope == scope;
             filters = filters.child(
-                segment(
-                    id,
-                    title,
-                    self.connections.scope == scope,
-                    cx,
-                    move |s, w, c| {
-                        s.connections.scope = scope;
-                        s.connections.reset_cursor();
-                        s.connection_filter.update(c, |f, c| f.focus(w, c));
-                        c.notify();
-                    },
-                )
+                clickable(id, cx, move |s, w, c| {
+                    s.connections.scope = scope;
+                    s.connections.reset_cursor();
+                    s.connection_filter.update(c, |f, c| f.focus(w, c));
+                    c.notify();
+                })
+                .h(px(47.))
                 .gap_2()
+                .px_1()
+                .border_b_2()
+                .border_color(if on { palette::rgb(BRAND) } else { rgba(0) })
+                .text_color(palette::rgb(if on { FG } else { MUTED }))
+                .when(on, |r| r.font_weight(FontWeight::SEMIBOLD))
+                .hover(|r| r.text_color(palette::rgb(FG)))
+                .child(title)
                 .child(muted(count.to_string()).text_size(px(11.))),
             );
         }
         entries.retain(|e| self.connections.scope.includes(e));
-        let header = row()
-            .gap_3()
-            .mb(px(18.))
+        let heading = row()
             .flex_shrink_0()
-            .child(heading(tr("我的连接")).text_size(px(23.)))
+            .mb_4()
+            .child(heading(tf!("连接", "Connections")).text_size(px(25.)))
             .child(spacer())
-            .child(create);
-        let shortcut = if cfg!(target_os = "macos") {
-            "⌘ K"
-        } else {
-            "Ctrl K"
-        };
+            .child(self.create_connection_button(cx));
         let toolbar = row()
             .flex_shrink_0()
-            .mb_3()
-            .gap_3()
+            .mb_2()
+            .border_b_1()
+            .border_color(palette::rgb(EDGE))
             .child(filters)
             .child(spacer())
-            .child(div().w(px(256.)).child(self.connection_input()))
-            .child(muted(shortcut).text_size(px(11.)));
+            .child(div().w(px(272.)).mb_1().child(self.connection_input()));
         let mut list = col()
             .flex_1()
             .w_full()
             .id("home-list")
             .track_scroll(&self.connections.scroll)
             .overflow_y_scroll()
-            .gap(px(8.))
             .pb_5();
         for entry in &entries {
             list = list.child(self.home_card(entry, cx));
@@ -626,10 +641,10 @@ impl Desk {
         col().size_full().items_center().child(
             col()
                 .size_full()
-                .max_w(px(960.))
-                .px(px(32.))
-                .pt(px(30.))
-                .child(header)
+                .max_w(px(944.))
+                .px(px(44.))
+                .pt(px(48.))
+                .child(heading)
                 .child(toolbar)
                 .child(list),
         )
@@ -677,7 +692,7 @@ impl Desk {
         let menu = col()
             .absolute()
             .top(px(super::navigation::BAR_HEIGHT))
-            .right(self.nav_anchors.connection.offset())
+            .left(self.nav_anchors.connection.offset())
             .w(px(354.))
             .p(px(7.))
             .gap(px(6.))

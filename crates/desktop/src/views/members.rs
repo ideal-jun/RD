@@ -247,6 +247,7 @@ impl Desk {
         }
         let text = self.page.text(cx);
         if self.page.presentation.is_some() || text.contains(['\n', '\r']) || text.len() > 16384 {
+            self.page.hash_expanded = true;
             self.page.editor.update(cx, |e, c| e.focus(w, c));
             self.note(tr("已在下方编辑器打开完整字段值"));
             return;
@@ -285,6 +286,7 @@ impl Desk {
         let Some(field) = self.page.inline.take() else {
             return;
         };
+        self.page.hash_expanded = true;
         let text = val(&field, c);
         if text.trim_start().starts_with(['{', '['])
             && let Ok(view) = json::Presentation::new(text.clone())
@@ -365,6 +367,35 @@ impl Desk {
         let list = d.kind == "list";
         controls
             .child(spacer())
+            .when(
+                d.kind == "hash"
+                    && self.page.inline.is_none()
+                    && self.page.find.is_none()
+                    && !self.page.dirty(cx)
+                    && !d.rows.is_empty(),
+                |r| {
+                    let expanded = self.page.hash_expanded;
+                    r.child(tool(
+                        "hash-editor",
+                        if expanded {
+                            "panel-bottom-close"
+                        } else {
+                            "panel-bottom-open"
+                        },
+                        if expanded {
+                            tr("收起值预览")
+                        } else {
+                            tr("展开编辑")
+                        },
+                        if expanded { BLUE } else { MUTED },
+                        cx,
+                        move |s, w, c| {
+                            s.page.hash_expanded = !expanded;
+                            w.focus(&s.focus, c);
+                        },
+                    ))
+                },
+            )
             .when(d.kind == "hash", |r| {
                 r.child(
                     btn("hash-grid", tr("表格编辑"), false, cx, |s, w, c| {
@@ -445,6 +476,7 @@ impl Desk {
             .w_full()
             .into_any_element()
         };
+        let fill = d.kind == "set" || self.page.inline.is_some() || self.page.table_only(cx);
         col()
             .overflow_hidden()
             .rounded(px(8.))
@@ -454,14 +486,8 @@ impl Desk {
                 r.h(px(32. + 30. * d.rows.len().clamp(1, 3) as f32))
                     .flex_shrink_0()
             })
-            .when(
-                !reference && (d.kind == "set" || self.page.inline.is_some()),
-                |r| r.flex_1(),
-            )
-            .when(
-                !reference && d.kind != "set" && self.page.inline.is_none(),
-                |r| r.h(px(158.)).min_h(px(68.)),
-            )
+            .when(!reference && fill, |r| r.flex_1())
+            .when(!reference && !fill, |r| r.h(px(158.)).min_h(px(68.)))
             .child(header)
             .child(body)
     }

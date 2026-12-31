@@ -35,70 +35,32 @@ fn help(text: impl Into<String>, color: u32) -> Div {
         .child(muted(text).flex_1().text_color(palette::rgb(color)))
 }
 impl Desk {
-    pub(super) fn data_toolbar(&self, cx: &mut Cx) -> Div {
-        let line = row().mx_3().mt_2().gap_1().flex_shrink_0().h(px(29.));
-        if self.tools.selecting {
-            let all = self.keys.len() > 0 && self.keys.len() == self.tools.selected.len();
-            return line
-                .child(
-                    compact(
-                        "select-all",
-                        if all { "square-check" } else { "square" },
-                        if all { tr("清空") } else { tr("全选") },
-                        BLUE,
-                        cx,
-                        |s, _, _| s.live.database.tools.toggle(s.live.database.keys.keys()),
-                    )
-                    .tooltip(|w, c| Tooltip::new(tr("仅包含当前已加载的 Key")).build(w, c)),
-                )
-                .child(
-                    muted(tf!("已选 {}", "{} selected", self.tools.selected.len()))
-                        .text_color(palette::rgb(FG))
-                        .truncate(),
-                )
-                .child(compact(
-                    "end-selection",
-                    "x",
-                    tr("退出"),
-                    MUTED,
-                    cx,
-                    |s, _, _| s.tools.clear_selection(),
-                ));
-        }
-        let active = self.search.filter != KeyFilter::default();
+    pub(super) fn selection_toolbar(&self, cx: &mut Cx) -> Div {
+        let line = row().mx_3().gap_1().flex_shrink_0().h(px(42.));
+        let all = self.keys.len() > 0 && self.keys.len() == self.tools.selected.len();
         line.child(
             compact(
-                "filter-keys",
-                "funnel",
-                tr("筛选"),
-                if active { BLUE } else { MUTED },
+                "select-all",
+                if all { "square-check" } else { "square" },
+                if all { tr("清空") } else { tr("全选") },
+                BLUE,
                 cx,
-                |s, w, c| s.show_filters(w, c),
+                |s, _, _| s.live.database.tools.toggle(s.live.database.keys.keys()),
             )
-            .when(active, |r| r.bg(palette::rgb(SELECT)).child(dot(BLUE)))
-            .tooltip(|w, c| Tooltip::new(tr("高级筛选 · 类型与剩余时间")).build(w, c)),
+            .tooltip(|w, c| Tooltip::new(tr("仅包含当前已加载的 Key")).build(w, c)),
         )
-        .child(divider())
         .child(
-            compact("bulk", "list-checks", tr("批量"), MUTED, cx, |s, w, c| {
-                s.tools.selecting = true;
-                w.focus(&s.focus, c);
-            })
-            .tooltip(|w, c| {
-                Tooltip::new(tr(
-                    "按住 Cmd / Ctrl 多选，Shift 连选，可复制、导出、修改 TTL 或删除",
-                ))
-                .build(w, c)
-            }),
+            muted(tf!("已选 {}", "{} selected", self.tools.selected.len()))
+                .text_color(palette::rgb(FG))
+                .truncate(),
         )
-        .child(divider())
         .child(compact(
-            "import",
-            "file-up",
-            tr("导入"),
+            "end-selection",
+            "x",
+            tr("退出"),
             MUTED,
             cx,
-            |s, w, c| s.choose_import(w, c),
+            |s, _, _| s.tools.clear_selection(),
         ))
     }
     pub(super) fn filter_summary(&self, cx: &mut Cx) -> Div {
@@ -152,7 +114,6 @@ impl Desk {
             ))
     }
     pub(super) fn selection_footer(&self, cx: &mut Cx) -> Div {
-        let n = self.tools.selected.len();
         col()
             .flex_shrink_0()
             .border_t_1()
@@ -163,8 +124,7 @@ impl Desk {
             .child(
                 row()
                     .gap_1()
-                    .child(muted(tf!("已选 {n}", "{n} selected")).truncate())
-                    .child(spacer())
+                    .justify_center()
                     .when(
                         self.active
                             .as_ref()
@@ -190,7 +150,6 @@ impl Desk {
             .child(
                 row()
                     .gap_1()
-                    .when(n == 0, |r| r.opacity(0.5))
                     .child(compact(
                         "export",
                         "file-down",

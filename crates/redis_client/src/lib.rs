@@ -161,6 +161,11 @@ pub struct Scan {
     pub node: usize,
     pub cursor: u64,
 }
+#[derive(Default, Clone, Copy)]
+pub struct KeyStats {
+    pub memory: Option<u64>,
+    pub ttl_ms: Option<i64>,
+}
 pub struct Batch {
     pub keys: Vec<Vec<u8>>,
     pub kinds: HashMap<Vec<u8>, String>,
@@ -350,6 +355,45 @@ impl Client {
             return Err(e.into());
         }
         Ok(n.conn.clone())
+    }
+    /// Optional metadata for one viewport. ACL failures are independent per
+    /// command, and never affect browsing or cause a retry of the scan.
+    pub async fn key_stats(&mut self, keys: Vec<Vec<u8>>) -> Vec<(Vec<u8>, KeyStats)> {
+        let mut groups = HashMap::<String, Vec<Vec<u8>>>::new();
+        for key in keys.into_iter().take(64) {
+            if let Ok(node) = self.address(&key) {
+                groups.entry(node).or_default().push(key);
+            }
+        }
+        let mut out = Vec::new();
+        for (addr, keys) in groups {
+            let Some(node) = self.nodes.get_mut(&addr) else {
+                continue;
+            };
+            let mut pipe = redis::pipe();
+            for key in &keys {
+                pipe.cmd("MEMORY")
+                    .arg("USAGE")
+                    .arg(key)
+                    .cmd("PTTL")
+                    .arg(key);
+            }
+            let data: redis::RedisResult<Vec<redis::RedisResult<Value>>> =
+                pipe.ignore_errors().query_async(&mut node.conn).await;
+            let mut replies = data.unwrap_or_default().into_iter();
+            for key in keys {
+                let memory = replies
+                    .next()
+                    .and_then(Result::ok)
+                    .and_then(|v| redis::from_redis_value::<u64>(v).ok());
+                let ttl_ms = replies
+                    .next()
+                    .and_then(Result::ok)
+                    .and_then(|v| redis::from_redis_value::<i64>(v).ok());
+                out.push((key, KeyStats { memory, ttl_ms }));
+            }
+        }
+        out
     }
     /// Literal keys (including Redis glob metacharacters) are routed to their
     /// owning shard. Never fall back to a database scan on a miss or ACL error.

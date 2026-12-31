@@ -1,8 +1,55 @@
 use super::navigation::display_key;
 use super::*;
 use crate::key_ops::{MenuAction, TimeMode};
+use crate::key_tree::Layout;
 use desk_core::i18n::tr;
 use desk_core::tf;
+
+fn browser_actions(
+    layout: Layout,
+    descending: bool,
+    selecting: bool,
+) -> Vec<(MenuAction, &'static str, &'static str)> {
+    use MenuAction::*;
+    let mut values = Vec::with_capacity(8);
+    values.push((
+        TreeView,
+        if layout == Layout::Tree {
+            "check"
+        } else {
+            "folder"
+        },
+        tr("目录"),
+    ));
+    values.push((
+        FlatView,
+        if layout == Layout::Flat {
+            "check"
+        } else {
+            "list"
+        },
+        tr("平铺"),
+    ));
+    values.push((
+        QuickOpen,
+        super::lookup::QUICK_OPEN_ICON,
+        super::lookup::quick_open_hint(),
+    ));
+    if !selecting {
+        values.push((StartSelection, "list-checks", tr("批量选择")));
+    }
+    values.push((ImportKeys, "file-up", tr("导入")));
+    values.push(if descending {
+        (ReverseSort, "arrow-down-a-z", tr("名称升序"))
+    } else {
+        (ReverseSort, "arrow-down-z-a", tr("名称降序"))
+    });
+    if layout == Layout::Tree {
+        values.push((ExpandAll, "unfold-vertical", tr("全部展开")));
+        values.push((CollapseAll, "fold-vertical", tr("全部折叠")));
+    }
+    values
+}
 
 // Keep the distinguishing suffix of namespaced keys in narrow tabs.
 fn tab_caption(title: &str) -> String {
@@ -44,7 +91,7 @@ impl Desk {
         } else {
             p.background_dirty
         };
-        let color = p.doc.as_ref().map_or(BLUE, |d| type_style(&d.kind).1);
+
         let key = p.key.clone();
         let caption = match key.as_deref().and_then(|k| std::str::from_utf8(k).ok()) {
             Some(text) if text.len() > title.len() && !text.chars().any(char::is_control) => {
@@ -72,13 +119,13 @@ impl Desk {
             .border_r_1()
             .border_color(palette::rgb(EDGE))
             .when(active, |r| {
-                r.bg(palette::rgb(SELECT)).relative().child(
+                r.bg(palette::rgb(BG)).relative().child(
                     div()
                         .absolute()
-                        .bottom_0()
+                        .top_0()
                         .h(px(2.))
                         .w_full()
-                        .bg(palette::rgb(BLUE)),
+                        .bg(palette::rgb(BRAND)),
                 )
             })
             .when(!active, |r| r.hover(|s| s.bg(palette::rgb(CTRL))))
@@ -86,7 +133,7 @@ impl Desk {
                 r.on_mouse_down(
                     MouseButton::Right,
                     cx.listener(move |s, e: &MouseDownEvent, w, c| {
-                        s.open_popup(key.clone(), false, e.position, w, c);
+                        s.open_popup(key.clone(), PopupKind::Key, e.position, w, c);
                     }),
                 )
             })
@@ -99,17 +146,15 @@ impl Desk {
                 .pl_3()
                 .pr_1()
                 .gap(px(7.))
-                .child(glyph(
-                    if p.new_key.is_some() {
-                        "file-plus"
-                    } else {
-                        "file-key"
-                    },
-                    14.,
-                    color,
-                ))
+                .when(p.new_key.is_some(), |r| {
+                    r.child(glyph("file-plus", 14., BRAND))
+                })
+                .when(p.new_key.is_none(), |r| {
+                    r.child(kind_mark(p.doc.as_ref().map_or("", |d| d.kind.as_str())))
+                })
                 .child(
                     div()
+                        .font_family(MONO)
                         .truncate()
                         .text_size(px(12.))
                         .text_color(palette::rgb(if active { FG } else { 0xb6bfd1 }))
@@ -144,8 +189,8 @@ impl Desk {
             .children(self.all_pages().map(|p| self.tab_item(p, cx)));
         let bar = row()
             .flex_shrink_0()
-            .h(px(37.))
-            .bg(palette::rgb(CODE))
+            .h(px(40.))
+            .bg(palette::rgb(SIDE))
             .border_b_1()
             .border_color(palette::rgb(EDGE))
             .pr_1()
@@ -186,7 +231,7 @@ impl Desk {
     }
     pub(super) fn ttl_chip(&self, key: Vec<u8>, cx: &mut Cx) -> Stateful<Div> {
         let time = self.page.expiry.unwrap_or_else(|| ExpiryClock::new(-1));
-        let color = if time.urgent() { AMBER } else { BLUE };
+        let color = if time.urgent() { AMBER } else { MUTED };
         clickable("edit-ttl", cx, move |s, w, c| {
             s.menu_action(MenuAction::Ttl, key.clone(), w, c)
         })
@@ -194,8 +239,7 @@ impl Desk {
         .px(px(7.))
         .rounded(px(5.))
         .gap(px(5.))
-        .bg(palette::rgb(SELECT))
-        .hover(|s| s.bg(palette::rgb(0x324a72)))
+        .hover(|s| s.bg(palette::rgb(HOVER)))
         .child(glyph("timer", 13., color))
         .child(muted(format!("TTL  {}", time.label())).text_color(palette::rgb(color)))
         .child(glyph("chevron-down", 11., color))
@@ -203,26 +247,41 @@ impl Desk {
     }
     pub(super) fn menu_view(&self, menu: &Popup, window: &Window, cx: &mut Cx) -> Div {
         use MenuAction::*;
-        let favorite = if menu.folder {
-            Item::Folder(menu.target.clone())
-        } else {
-            Item::Key(menu.target.clone())
-        };
-        let star = if self.shelf.library.favorites.contains(&favorite) {
-            (Favorite(menu.folder), "star-off", tr("取消收藏"))
-        } else {
-            (
-                Favorite(menu.folder),
-                "star",
-                if menu.folder {
-                    tr("收藏目录")
-                } else {
-                    tr("收藏 Key")
-                },
-            )
+        let folder = menu.kind == PopupKind::Folder;
+        let star = || {
+            let favorite = if folder {
+                Item::Folder(menu.target.clone())
+            } else {
+                Item::Key(menu.target.clone())
+            };
+            if self.shelf.library.favorites.contains(&favorite) {
+                (Favorite(folder), "star-off", tr("取消收藏"))
+            } else {
+                (
+                    Favorite(folder),
+                    "star",
+                    if folder {
+                        tr("收藏目录")
+                    } else {
+                        tr("收藏 Key")
+                    },
+                )
+            }
         };
         let mut values = Vec::new();
-        let items: &[(_, _, _)] = if menu.editor {
+        let items: &[(_, _, _)] = if menu.kind == PopupKind::Browser {
+            values = browser_actions(
+                self.keys.layout(),
+                self.keys.descending(),
+                self.tools.selecting,
+            );
+            &values
+        } else if menu.kind == PopupKind::Document {
+            &[
+                (Reveal, "folder-open", tr("在键浏览器中定位")),
+                (DeleteDocument, "trash", tr("删除整个 Key")),
+            ]
+        } else if menu.kind == PopupKind::Preview {
             for (mode, name) in inspect::Mode::ALL {
                 if mode != inspect::Mode::Raw {
                     values.push((
@@ -242,10 +301,10 @@ impl Desk {
             }
             values.push((Compare, "git-compare", tr("对比数据…")));
             &values
-        } else if menu.folder {
+        } else if folder {
             &[
                 (NewHere, "folder-plus", tr("在此新建 Key")),
-                star,
+                star(),
                 (CopyName, "copy", tr("复制目录前缀")),
                 (Filter, "folder-search", tr("只看此目录")),
                 (SelectFolder, "list-checks", tr("选中已加载的 Key")),
@@ -256,7 +315,7 @@ impl Desk {
         } else {
             &[
                 (Open, "panel-top-open", tr("打开标签页")),
-                star,
+                star(),
                 (CopyName, "copy", tr("复制 Key 名称")),
                 (Rename, "pencil", tr("重命名")),
                 (Clone, "copy-plus", tr("复制 Key 到…")),
@@ -268,7 +327,12 @@ impl Desk {
         let size = window.viewport_size();
         let width = px(222.);
         let height = px(57. + items.len() as f32 * 32.);
-        let x = menu.position.x.min(size.width - width - px(8.)).max(px(8.));
+        // Toolbar menus align with the button. Context menus follow the pointer.
+        let left = match menu.kind {
+            PopupKind::Key | PopupKind::Folder => menu.position.x,
+            _ => menu.position.x - width,
+        };
+        let x = left.min(size.width - width - px(8.)).max(px(8.));
         let y = menu
             .position
             .y
@@ -287,7 +351,9 @@ impl Desk {
             .shadow_xl()
             .on_mouse_down(MouseButton::Left, |_, _, c| c.stop_propagation())
             .child(
-                muted(if menu.editor {
+                muted(if menu.kind == PopupKind::Browser {
+                    tr("键浏览器").into()
+                } else if menu.kind == PopupKind::Preview {
                     tr("只读预览").into()
                 } else {
                     display_key(&menu.target)
@@ -299,8 +365,15 @@ impl Desk {
             .child(div().h(px(1.)).my_1().bg(palette::rgb(LINE)));
         for (i, &(action, icon, title)) in items.iter().enumerate() {
             let key = menu.target.clone();
-            let color = if action == Delete { RED } else { FG };
-            if matches!(action, Delete | Expand | Pin) {
+            let color = if matches!(action, Delete | DeleteDocument) {
+                RED
+            } else {
+                FG
+            };
+            if matches!(
+                action,
+                Delete | DeleteDocument | QuickOpen | ReverseSort | Expand | Pin
+            ) {
                 menu_box = menu_box.child(div().h(px(1.)).my_1().bg(palette::rgb(LINE)));
             }
             menu_box = menu_box.child(
@@ -318,7 +391,11 @@ impl Desk {
                 .child(glyph(
                     icon,
                     15.,
-                    if action == Delete { RED } else { 0xbdc9e0 },
+                    if matches!(action, Delete | DeleteDocument) {
+                        RED
+                    } else {
+                        0xbdc9e0
+                    },
                 ))
                 .child(title),
             );
@@ -568,7 +645,32 @@ impl Desk {
 
 #[cfg(test)]
 mod tests {
-    use super::tab_caption;
+    use super::{Layout, MenuAction::*, browser_actions, tab_caption};
+    #[test]
+    fn browser_menu_only_offers_relevant_actions() {
+        let tree = browser_actions(Layout::Tree, false, false);
+        let flat = browser_actions(Layout::Flat, true, true);
+        for (menu, active) in [(&tree, TreeView), (&flat, FlatView)] {
+            assert_eq!(menu.iter().filter(|i| i.1 == "check").count(), 1);
+            assert!(menu.iter().any(|i| i.0 == active && i.1 == "check"));
+        }
+        assert!(tree.iter().any(|i| i.0 == ExpandAll));
+        assert!(tree.iter().any(|i| i.0 == CollapseAll));
+        assert!(tree.iter().any(|i| i.0 == StartSelection));
+        assert!(
+            !flat
+                .iter()
+                .any(|i| matches!(i.0, StartSelection | ExpandAll | CollapseAll))
+        );
+        for menu in [&tree, &flat] {
+            assert!(menu.iter().all(|i| !matches!(i.0, Delete | DeleteDocument)));
+            assert!(menu.iter().any(|i| i.0 == QuickOpen));
+        }
+        let sort_icon = |items: &[(super::MenuAction, &'static str, &'static str)]| {
+            items.iter().find(|i| i.0 == ReverseSort).unwrap().1
+        };
+        assert_ne!(sort_icon(&tree), sort_icon(&flat));
+    }
     #[test]
     fn tab_caption_keeps_unicode_suffix() {
         assert_eq!(tab_caption("user:42"), "user:42");

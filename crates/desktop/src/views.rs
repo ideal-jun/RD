@@ -28,22 +28,28 @@ pub(super) use members::PageHistory;
 pub(super) use panels::PanelWidths;
 pub(crate) use transfer::DestinationForm;
 
-pub const BG: u32 = 0x15171d;
-pub const PANEL: u32 = 0x1c1f27;
-pub(super) const SIDE: u32 = 0x191c23;
-pub(super) const CODE: u32 = 0x12141a;
-pub(super) const CTRL: u32 = 0x272b35;
-pub(super) const HOVER: u32 = 0x2b303b;
-pub const EDGE: u32 = 0x2d313b;
+pub const BG: u32 = 0x1c1e24;
+pub const PANEL: u32 = 0x202229;
+pub(super) const SIDE: u32 = 0x16181e;
+pub(super) const CODE: u32 = 0x1b1d23;
+pub(super) const CTRL: u32 = 0x2a2e37;
+pub(super) const HOVER: u32 = 0x30343e;
+pub const EDGE: u32 = 0x323641;
 pub const LINE: u32 = 0x393f4d;
-pub const MUTED: u32 = 0x99a3b6;
-pub const FG: u32 = 0xe7ebf3;
+pub const MUTED: u32 = 0xa1abbe;
+pub const FG: u32 = 0xedeff5;
 pub const BLUE: u32 = 0x91b8ff;
 pub const GREEN: u32 = 0x60d6ac;
 pub const RED: u32 = 0xff8585;
 pub const AMBER: u32 = 0xf5b875;
 pub const SELECT: u32 = 0x243451;
-const PRIMARY: u32 = 0x396fe2;
+pub(super) const PRIMARY: u32 = 0xcd4035;
+pub(super) const BRAND: u32 = 0xff8277;
+pub(super) const PICK: u32 = 0x492c2d;
+pub(super) const RAIL_FG: u32 = 0xc4cad6;
+pub(super) const RAIL_HOVER: u32 = 0x25262b;
+pub(super) const RAIL_SELECTED: u32 = 0x2a2b30;
+pub(super) const RAIL_ACCENT: u32 = 0xff897b;
 pub(super) const MONO: &str = if cfg!(target_os = "macos") {
     "Menlo"
 } else if cfg!(windows) {
@@ -177,14 +183,28 @@ pub fn badge(title: impl Into<String>, color: u32) -> Div {
 pub fn type_style(kind: &str) -> (&'static str, u32) {
     match kind {
         "string" => ("STRING", GREEN),
-        "hash" => ("HASH", AMBER),
+        "hash" => ("HASH", 0xc3a6ff),
         "list" => ("LIST", BLUE),
         "zset" => ("ZSET", 0xc3a6ff),
-        "set" => ("SET", 0x6dd5e9),
+        "set" => ("SET", AMBER),
         "stream" => ("STREAM", 0xfa97bd),
         "json" => ("JSON", 0xbfd981),
         _ => ("KEY", MUTED),
     }
+}
+fn kind_mark(kind: &str) -> Div {
+    let (name, color) = type_style(kind);
+    let initial = match kind {
+        "set" => "{}",
+        "stream" => "X",
+        _ => &name[..1],
+    };
+    badge(initial, color)
+        .font_family(MONO)
+        .w(px(21.))
+        .px_0()
+        .justify_center()
+        .text_size(px(11.))
 }
 fn type_badge(kind: &str) -> Div {
     let (title, color) = type_style(kind);
@@ -234,7 +254,7 @@ fn button(
     let title = title.into();
     let (fill, edge, hover, text) = match style {
         ButtonStyle::Default => (CTRL, LINE, 0x343b49, FG),
-        ButtonStyle::Primary => (PRIMARY, 0x5486f5, 0x4a81f1, 0xffffff),
+        ButtonStyle::Primary => (PRIMARY, PRIMARY, 0xb9372f, 0xffffff),
         ButtonStyle::Danger => (0xbc414a, 0xe4656a, 0xcd5058, 0xffffff),
     };
     clickable(id, cx, f)
@@ -289,6 +309,24 @@ pub fn segment(
         .when(!on, |r| r.hover(|r| r.text_color(palette::rgb(FG))))
         .child(title)
 }
+fn value_tab(
+    id: &'static str,
+    title: &'static str,
+    on: bool,
+    cx: &mut Cx,
+    action: impl Fn(&mut Desk, &mut Window, &mut Cx) + 'static,
+) -> Stateful<Div> {
+    clickable(id, cx, action)
+        .h_full()
+        .px_1()
+        .text_size(px(12.))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(palette::rgb(if on { FG } else { MUTED }))
+        .border_b_2()
+        .border_color(if on { palette::rgb(BRAND) } else { rgba(0) })
+        .hover(|v| v.text_color(palette::rgb(BRAND)))
+        .child(title)
+}
 pub fn segments() -> Div {
     row()
         .p(px(3.))
@@ -300,30 +338,59 @@ pub fn segments() -> Div {
 }
 
 impl Desk {
-    fn value_more(&self, cx: &mut Cx) -> Stateful<Div> {
-        tool(
-            "editor-options",
-            "ellipsis",
-            tr("更多 · 预览格式与数据对比"),
-            MUTED,
-            cx,
-            |s, w, c| {
-                if let Some(key) = s.page.key.clone() {
-                    s.open_popup(key, false, w.mouse_position(), w, c);
-                    if let Some(menu) = &mut s.popup {
-                        menu.editor = true;
-                    }
+    fn popup_button(
+        &self,
+        kind: PopupKind,
+        id: &'static str,
+        tip: &'static str,
+        cx: &mut Cx,
+    ) -> Div {
+        let anchor = std::rc::Rc::new(std::cell::Cell::new(Point::default()));
+        let position = anchor.clone();
+        let open = self.popup.as_ref().is_some_and(|menu| menu.kind == kind);
+        let button = clickable(id, cx, move |s, w, c| {
+            let target = if kind == PopupKind::Browser {
+                Vec::new()
+            } else if let Some(key) = &s.page.key {
+                key.clone()
+            } else {
+                return;
+            };
+            s.open_popup(target, kind, position.get(), w, c);
+        })
+        .size(px(28.))
+        .justify_center()
+        .rounded_md()
+        .hover(|r| r.bg(palette::rgb(HOVER)))
+        .when(open, |r| r.bg(palette::rgb(SELECT)))
+        .when(!open, |r| {
+            r.tooltip(move |w, c| Tooltip::new(tip).build(w, c))
+        })
+        .child(glyph("ellipsis", 15., if open { BRAND } else { MUTED }));
+        row()
+            .flex_shrink_0()
+            .on_children_prepainted(move |bounds, _, _| {
+                if let Some(b) = bounds.first() {
+                    anchor.set(point(b.right(), b.bottom() + px(4.)))
                 }
-            },
+            })
+            .child(button)
+    }
+    fn value_more(&self, cx: &mut Cx) -> Div {
+        self.popup_button(
+            PopupKind::Preview,
+            "editor-options",
+            tr("更多 · 预览格式与数据对比"),
+            cx,
         )
     }
     fn detail(&self, cx: &mut Cx) -> Div {
         let mut pane = col()
             .size_full()
             .px(px(20.))
-            .pt(px(13.))
-            .pb(px(12.))
-            .gap(px(10.));
+            .pt(px(12.))
+            .pb(px(10.))
+            .gap(px(if self.dock.is_some() { 6. } else { 9. }));
         if self.reads.document.is_some() && self.reads.observing.is_none() {
             return pane
                 .justify_center()
@@ -350,50 +417,13 @@ impl Desk {
             return pane
                 .justify_center()
                 .items_center()
+                .gap_2()
+                .child(glyph("database-search", 22., MUTED))
+                .child(muted(tr("选择要查看的 Key")))
                 .child(
-                    row()
-                        .rounded(px(17.))
-                        .bg(palette::rgb(SELECT))
-                        .size(px(60.))
-                        .justify_center()
-                        .child(glyph("database-search", 28., BLUE)),
-                )
-                .child(heading(tr("选择要查看的 Key")))
-                .child(muted(tr("从列表中选择，或在搜索框中输入匹配模式。")))
-                .child(
-                    row()
-                        .gap_2()
-                        .mt_2()
-                        .child(
-                            btn(
-                                "empty-quick",
-                                tr("快速打开 Key"),
-                                false,
-                                cx,
-                                |s, w, c| s.open_quick(w, c),
-                            )
-                            .gap_2()
-                            .child(muted(
-                                if cfg!(target_os = "macos") {
-                                    "⌘P"
-                                } else {
-                                    "Ctrl P"
-                                },
-                            )),
-                        )
-                        .child(
-                            btn("empty-create", tr("新建 Key"), false, cx, |s, w, c| {
-                                s.intent(Intent::New(String::new()), w, c)
-                            })
-                            .gap_2()
-                            .child(muted(
-                                if cfg!(target_os = "macos") {
-                                    "⌘T"
-                                } else {
-                                    "Ctrl T"
-                                },
-                            )),
-                        ),
+                    clickable("empty-quick", cx, Desk::open_quick)
+                        .child(muted(lookup::quick_open_hint()).text_size(px(11.)))
+                        .hover(|r| r.bg(palette::rgb(HOVER))),
                 );
         };
         if let Some(d) = doc {
@@ -407,10 +437,11 @@ impl Desk {
                         .h(px(28.))
                         .gap_1()
                         .flex_shrink_0()
+                        .child(type_badge(ty))
                         .child(
                             mono(name)
                                 .truncate()
-                                .text_size(px(18.))
+                                .text_size(px(if self.widths.compact(cx) { 15. } else { 17. }))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .mr_1(),
                         )
@@ -428,16 +459,18 @@ impl Desk {
                                 },
                             ))
                         })
-                        .child(self.favorite_button("star-key", Item::Key(d.key.clone()), cx))
-                        .child(tool(
-                            "reveal-key",
-                            "folder-open",
-                            tr("在键浏览器中定位"),
-                            MUTED,
-                            cx,
-                            Desk::reveal_key,
-                        ))
                         .child(spacer())
+                        .child(self.favorite_button("star-key", Item::Key(d.key.clone()), cx))
+                        .when(self.page.appending.is_some(), |r| {
+                            r.child(tool(
+                                "reveal-key",
+                                "folder-open",
+                                tr("在键浏览器中定位"),
+                                MUTED,
+                                cx,
+                                Desk::reveal_key,
+                            ))
+                        })
                         .when(self.page.appending.is_none(), |bar| {
                             bar.child(tool(
                                 "reload-doc",
@@ -448,14 +481,11 @@ impl Desk {
                                 |s, w, c| s.intent(Intent::Refresh, w, c),
                             ))
                             .child(self.refresh_picker(cx))
-                            .child(divider().mx_1())
-                            .child(tool(
-                                "delete",
-                                "trash",
-                                tr("删除整个 Key"),
-                                RED,
+                            .child(self.popup_button(
+                                PopupKind::Document,
+                                "document-menu",
+                                tr("Key 操作"),
                                 cx,
-                                |s, _, c| s.submit(Edit::Delete, c),
                             ))
                         }),
                 )
@@ -463,11 +493,9 @@ impl Desk {
                     row()
                         .gap(px(11.))
                         .flex_shrink_0()
-                        .child(type_badge(ty))
                         .when(self.page.watch.highlighted(), |r| {
                             r.child(badge(tr("已变化"), GREEN))
                         })
-                        .child(divider())
                         .child(self.ttl_chip(d.key.clone(), cx))
                         .when(
                             !d.truncated
@@ -634,13 +662,21 @@ impl Desk {
         let invalid_json =
             self.page.checks_json() && matches!(self.page.hint, inspect::Hint::Invalid(_));
         let has_value = doc.is_some_and(|d| d.rows.get(self.page.selected).is_some());
-        if has_value && ty != "set" && !inline {
+        let table_only = self.page.table_only(cx);
+        if has_value && ty != "set" && !inline && !table_only {
             let supports_json = !binary && matches!(ty, "string" | "json" | "hash" | "list");
-            let mut tools = row().h(px(33.)).gap_1().flex_shrink_0();
+            let mut tools = row()
+                .h(px(36.))
+                .gap_1()
+                .flex_shrink_0()
+                .border_b_1()
+                .border_color(palette::rgb(EDGE));
             if supports_json && (valid_json || self.page.presentation.is_some()) {
                 tools = tools.child(
-                    segments()
-                        .child(segment(
+                    row()
+                        .h_full()
+                        .gap_2()
+                        .child(value_tab(
                             "raw",
                             tr("原文"),
                             self.page.presentation.is_none(),
@@ -651,7 +687,7 @@ impl Desk {
                                 }
                             },
                         ))
-                        .child(segment(
+                        .child(value_tab(
                             "json-mode",
                             "JSON",
                             self.page.presentation.is_some(),
@@ -737,33 +773,43 @@ impl Desk {
                 ));
             }
             if valid_json && supports_json {
-                tools = tools.child(tool(
-                    "format",
-                    "braces",
-                    tr("将 JSON 格式化写入草稿"),
+                tools = tools.child(
+                    tool(
+                        "format",
+                        "braces",
+                        tr("将 JSON 格式化写入草稿"),
+                        MUTED,
+                        cx,
+                        |s, w, c| match json::Presentation::new(s.page.text(c)) {
+                            Ok(view) => {
+                                s.show_json(view.apply_format(), w, c);
+                                s.note(tr("草稿已格式化，保存后生效"))
+                            }
+                            Err(e) => s.fail(tf!("无法格式化 · {e}", "Cannot format · {e}")),
+                        },
+                    )
+                    .when(!self.widths.compact(cx), |r| {
+                        r.w(px(70.)).gap_1().child(muted(tr("格式化")))
+                    }),
+                );
+            }
+            tools = tools.child(
+                tool(
+                    "copy-value",
+                    "copy",
+                    tr("复制当前内容"),
                     MUTED,
                     cx,
-                    |s, w, c| match json::Presentation::new(s.page.text(c)) {
-                        Ok(view) => {
-                            s.show_json(view.apply_format(), w, c);
-                            s.note(tr("草稿已格式化，保存后生效"))
-                        }
-                        Err(e) => s.fail(tf!("无法格式化 · {e}", "Cannot format · {e}")),
+                    |s, _, c| {
+                        let text = s.page.editor.read(c).value().to_string();
+                        c.write_to_clipboard(ClipboardItem::new_string(text));
+                        s.note(tr("已复制当前内容"))
                     },
-                ));
-            }
-            tools = tools.child(tool(
-                "copy-value",
-                "copy",
-                tr("复制当前内容"),
-                MUTED,
-                cx,
-                |s, _, c| {
-                    let text = s.page.editor.read(c).value().to_string();
-                    c.write_to_clipboard(ClipboardItem::new_string(text));
-                    s.note(tr("已复制当前内容"))
-                },
-            ));
+                )
+                .when(!self.widths.compact(cx), |r| {
+                    r.w(px(58.)).gap_1().child(muted(tr("复制")))
+                }),
+            );
             if !doc.is_some_and(|d| d.truncated) {
                 tools = tools.child(self.value_more(cx));
             }
@@ -776,9 +822,13 @@ impl Desk {
             let area = col()
                 .flex_1()
                 .min_h(px(62.))
-                .rounded(px(9.))
                 .overflow_hidden()
-                .border_1()
+                .when(
+                    invalid_json
+                        || self.page.conflict.is_some()
+                        || self.page.watch.changed_row(self.page.selected),
+                    |r| r.border_l_2(),
+                )
                 .border_color(palette::rgb(if invalid_json {
                     RED
                 } else if self.page.conflict.is_some() {
@@ -789,7 +839,7 @@ impl Desk {
                     EDGE
                 }))
                 .bg(palette::rgb(CODE))
-                .py(px(9.));
+                .py(px(4.));
             pane = pane.child(
                 area.child(
                     Editor::new(&self.page.editor)
@@ -868,26 +918,27 @@ impl Desk {
             row()
                 .flex_shrink_0()
                 .gap_2()
-                .min_h(px(33.))
-                .when(ty != "set" && !(dirty && compact), |r| {
+                .border_t_1()
+                .border_color(palette::rgb(EDGE))
+                .pt_2()
+                .min_h(px(37.))
+                .when(ty != "set", |r| {
                     r.child(
                         row()
                             .gap_2()
                             .child(dot(if dirty { AMBER } else { 0x738099 }))
-                            .child(
-                                muted(if dirty {
-                                    tr("未保存")
-                                } else if self.locked || binary || !can_write {
-                                    tr("只读预览")
-                                } else {
-                                    if valid_json {
-                                        tr("JSON 有效")
+                            .when(!(dirty && compact), |r| {
+                                r.child(
+                                    muted(if dirty {
+                                        tr("未保存")
+                                    } else if self.locked || binary || !can_write {
+                                        tr("只读预览")
                                     } else {
-                                        "UTF-8"
-                                    }
-                                })
-                                .text_size(px(11.)),
-                            ),
+                                        tr("已保存")
+                                    })
+                                    .text_size(px(11.)),
+                                )
+                            }),
                     )
                 })
                 .when(
@@ -904,16 +955,30 @@ impl Desk {
                     },
                 )
                 .child(spacer())
-                .when(has_value && ty == "set", |r| r.child(self.value_more(cx)))
+                .when(!dirty && has_value && can_write && !self.locked, |r| {
+                    r.child(muted(if valid_json {
+                        tr("JSON 有效")
+                    } else {
+                        "UTF-8"
+                    }))
+                })
+                .when(has_value && (ty == "set" || (table_only && !inline)), |r| {
+                    r.child(self.value_more(cx))
+                })
                 .when(dirty && has_value && can_write, |r| {
-                    r.child(tool(
-                        "revert-value",
-                        "undo-2",
-                        tr("还原本地原值，不写入 Redis"),
-                        MUTED,
-                        cx,
-                        |s, w, c| s.intent(Intent::RevertValue, w, c),
-                    ))
+                    r.child(
+                        clickable("revert-value", cx, |s, w, c| {
+                            s.intent(Intent::RevertValue, w, c)
+                        })
+                        .h(px(30.))
+                        .px_2()
+                        .gap_1()
+                        .rounded_md()
+                        .hover(|v| v.bg(palette::rgb(HOVER)))
+                        .child(glyph("undo-2", 14., MUTED))
+                        .when(!compact, |b| b.child(muted(tr("还原"))))
+                        .tooltip(|w, c| Tooltip::new(tr("还原本地原值，不写入 Redis")).build(w, c)),
+                    )
                 })
                 .when(dirty && has_value, |r| {
                     r.child(
@@ -1196,13 +1261,41 @@ impl Render for Desk {
                 }
             }))
             .capture_key_down(cx.listener(|s, event, w, c| s.key_shortcut(event, w, c)));
-        let root = if self.learn.visible() {
-            root.child(self.learning_view(window, cx))
-        } else {
-            root.child(self.bar(window, cx))
-                .child(self.panels(window.viewport_size().width, cx))
-                .child(self.footer(cx))
-        };
+        let root =
+            if self.learn.visible() {
+                root.child(self.learning_view(window, cx))
+            } else if self.tab == Tab::Settings && !self.connecting {
+                root.child(self.home_bar(window, cx))
+                    .child(col().flex_1().child(self.settings_view(cx)))
+            } else if self.tab == Tab::Home && self.active.is_none() && !self.connecting {
+                root.child(self.home_bar(window, cx))
+                    .child(col().flex_1().child(self.connections_home(cx)))
+                    .when(
+                        self.err
+                            || self.storage_error.is_some()
+                            || self.catalog_pending.is_some()
+                            || self.busy > 0,
+                        |r| r.child(self.footer(cx)),
+                    )
+            } else {
+                root.child(self.bar(cx)).child(
+                    row()
+                        .flex_1()
+                        .min_h_0()
+                        .items_stretch()
+                        .child(self.rail(cx))
+                        .child(
+                            col()
+                                .flex_1()
+                                .min_w_0()
+                                .child(self.panels(
+                                    window.viewport_size().width - px(navigation::RAIL),
+                                    cx,
+                                ))
+                                .child(self.footer(cx)),
+                        ),
+                )
+            };
         let root = root.when_some(self.top_menu, |r, m| r.child(self.top_picker(m, cx)));
         if self.learn.visible() {
             return root;

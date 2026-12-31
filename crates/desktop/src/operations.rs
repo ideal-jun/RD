@@ -205,6 +205,7 @@ impl Desk {
     pub fn refresh_instance_panel(&mut self) {
         match self.tab {
             Tab::Slow => self.fetch_logs(),
+            Tab::Data if self.dock == Some(Dock::Journal) => self.load_history(),
             Tab::Journal => self.load_history(),
             Tab::Operations if self.ops.page == Page::Clients => {
                 self.ops.clear_peers();

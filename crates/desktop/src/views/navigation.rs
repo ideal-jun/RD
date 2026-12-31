@@ -1,5 +1,5 @@
 use super::*;
-use crate::key_tree::Layout;
+
 use desk_core::i18n::tr;
 use desk_core::tf;
 
@@ -23,7 +23,9 @@ pub(crate) fn display_key(value: &[u8]) -> String {
     }
 }
 
-pub(super) const BAR_HEIGHT: f32 = 46.;
+pub(super) const BAR_HEIGHT: f32 = 50.;
+pub(super) const RAIL: f32 = 50.;
+const RAIL_TOP: f32 = 11.;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TopMenu {
@@ -57,13 +59,12 @@ impl NavAnchor {
 
 #[derive(Default)]
 pub(crate) struct NavAnchors {
-    more: NavAnchor,
     settings: NavAnchor,
     pub(super) connection: NavAnchor,
     pub(super) db: NavAnchor,
 }
 
-const PRIMARY: [Tab; 3] = [Tab::Data, Tab::Console, Tab::Monitor];
+const PRIMARY: [Tab; 2] = [Tab::Data, Tab::Monitor];
 const OPS: [Tab; 3] = [Tab::Slow, Tab::Operations, Tab::Journal];
 
 fn nav_item(tab: Tab) -> (&'static str, &'static str) {
@@ -112,6 +113,29 @@ fn option(
     .when(on, |r| r.child(glyph("check", 14., BLUE)))
 }
 
+fn rail_item(
+    id: &'static str,
+    icon: &'static str,
+    title: &'static str,
+    active: bool,
+    cx: &mut Cx,
+    f: impl Fn(&mut Desk, &mut Window, &mut Cx) + 'static,
+) -> Stateful<Div> {
+    clickable(id, cx, f)
+        .size(px(36.))
+        .justify_center()
+        .rounded(px(8.))
+        .tooltip(move |w, c| Tooltip::new(title).build(w, c))
+        .text_color(palette::rgb(if active { FG } else { RAIL_FG }))
+        .when(active, |v| v.bg(palette::rgb(RAIL_SELECTED)))
+        .when(!active, |v| v.hover(|v| v.bg(palette::rgb(RAIL_HOVER))))
+        .child(
+            svg()
+                .path(format!("icons/{icon}.svg"))
+                .size(px(19.))
+                .text_color(palette::rgb(if active { RAIL_ACCENT } else { RAIL_FG })),
+        )
+}
 impl Desk {
     fn navigate(&mut self, tab: Tab, w: &mut Window, c: &mut Cx) {
         self.journal.check = None;
@@ -159,7 +183,6 @@ impl Desk {
     pub(super) fn top_picker(&self, menu: TopMenu, cx: &mut Cx) -> Div {
         let mut card = col()
             .absolute()
-            .top(px(BAR_HEIGHT))
             .w(px(212.))
             .p(px(6.))
             .gap(px(2.))
@@ -174,7 +197,8 @@ impl Desk {
             TopMenu::More => {
                 let (title, icon) = nav_item(Tab::Messages);
                 card = card
-                    .left(self.nav_anchors.more.offset())
+                    .left(px(RAIL + 5.))
+                    .top(px(BAR_HEIGHT + RAIL_TOP + 126.))
                     .child(group_title(tr("开发工具")))
                     .child(
                         option(
@@ -219,7 +243,21 @@ impl Desk {
             TopMenu::Settings => {
                 use palette::Choice;
                 card = card
-                    .right(self.nav_anchors.settings.offset())
+                    .when(
+                        self.learn.visible()
+                            || self.tab == Tab::Home
+                            || (self.tab == Tab::Settings && !self.connecting),
+                        |v| {
+                            v.right(self.nav_anchors.settings.offset())
+                                .top(px(BAR_HEIGHT))
+                        },
+                    )
+                    .when(
+                        !self.learn.visible()
+                            && self.tab != Tab::Home
+                            && (self.tab != Tab::Settings || self.connecting),
+                        |v| v.left(px(RAIL + 5.)).bottom(px(12.)),
+                    )
                     .child(group_title(tr("外观主题")));
                 for choice in [Choice::System, Choice::Light, Choice::Dark] {
                     card = card.child(option(
@@ -271,72 +309,150 @@ impl Desk {
             .child(card)
     }
 
-    pub(super) fn bar(&self, window: &Window, cx: &mut Cx) -> impl IntoElement {
-        let production = self.active.as_ref().is_some_and(|p| p.production);
-        let compact = window.viewport_size().width < px(if production { 1110. } else { 1000. });
-        let mut bar = row()
-            .flex_1()
+    pub(super) fn rail(&self, cx: &mut Cx) -> Div {
+        let mut rail = col()
+            .w(px(RAIL))
             .h_full()
-            .pr_3()
-            .pl(px(10.))
-            .gap(px(3.))
-            .child(
-                row()
-                    .pr_2()
-                    .flex_shrink_0()
-                    .child(brand_mark(window.scale_factor())),
-            );
-        if self.tab != Tab::Home {
-            let hint = if self.active.is_some() || self.connecting {
-                tr("返回首页，保持连接")
-            } else {
-                tr("返回首页")
-            };
-            bar = bar.child(tool("back-home", "house", hint, MUTED, cx, Desk::go_home));
-        }
-        if let Some(p) = &self.active {
-            bar = bar.child(divider().mx_2());
+            .flex_shrink_0()
+            .items_center()
+            .pt(px(RAIL_TOP))
+            .pb_3()
+            .gap(px(7.))
+            .bg(palette::rgb(BG))
+            .border_r_1()
+            .border_color(palette::rgb(EDGE))
+            .child(rail_item(
+                "home",
+                "house",
+                tr("首页"),
+                self.tab == Tab::Home,
+                cx,
+                Desk::go_home,
+            ));
+        if self.active.is_some() {
             for tab in PRIMARY {
                 let (title, icon) = nav_item(tab);
-                let on = self.tab == tab;
-                let color = if on { BLUE } else { MUTED };
-                bar = bar.child(
-                    clickable(icon, cx, move |s, w, c| s.navigate(tab, w, c))
-                        .h(px(30.))
-                        .px(px(9.))
-                        .gap(px(6.))
-                        .rounded_md()
-                        .text_color(palette::rgb(color))
-                        .when(on, |r| {
-                            r.bg(palette::rgb(SELECT)).font_weight(FontWeight::MEDIUM)
-                        })
-                        .when(!on, |r| r.hover(|s| s.bg(palette::rgb(CTRL))))
-                        .child(glyph(icon, 15., color))
-                        .when(!compact || on, |r| r.child(title))
-                        .when(compact && !on, |r| {
-                            r.tooltip(move |w, c| Tooltip::new(title).build(w, c))
-                        }),
-                );
+                rail = rail.child(rail_item(
+                    icon,
+                    icon,
+                    if tab == Tab::Data {
+                        tr("数据")
+                    } else {
+                        title
+                    },
+                    self.tab == tab || (tab == Tab::Data && self.tab == Tab::Console),
+                    cx,
+                    move |s, w, c| s.navigate(tab, w, c),
+                ));
             }
-            let extra = self.tab == Tab::Messages || OPS.contains(&self.tab);
-            let on = extra || self.top_menu == Some(TopMenu::More);
-            let color = if on { BLUE } else { MUTED };
-            let (name, icon) = nav_item(self.tab);
-            let more = clickable("nav-more", cx, |s, w, c| s.show_top(TopMenu::More, w, c))
-                .h(px(30.))
-                .px_2()
-                .gap(px(6.))
-                .rounded_md()
-                .text_color(palette::rgb(color))
-                .when(on, |r| r.bg(palette::rgb(SELECT)))
-                .when(!on, |r| r.hover(|s| s.bg(palette::rgb(CTRL))))
-                .when(extra, |r| r.child(glyph(icon, 15., color)))
-                .child(if extra { name } else { tr("更多") })
+            let extra = (!PRIMARY.contains(&self.tab) && self.tab != Tab::Console)
+                || self.top_menu == Some(TopMenu::More);
+            rail = rail.child(
+                rail_item(
+                    "nav-more",
+                    "ellipsis",
+                    tr("更多"),
+                    extra,
+                    cx,
+                    |s, w, c| s.show_top(TopMenu::More, w, c),
+                )
+                .relative()
                 .when(self.messages.subscription.is_some(), |r| {
-                    r.child(dot(GREEN))
-                })
-                .child(glyph("chevron-down", 12., color));
-            bar = bar.child(self.nav_anchors.more.wrap(more, true).flex_shrink_0());
+                    r.child(dot(GREEN).absolute().right_1().top_1())
+                }),
+            );
+        }
+        rail.child(spacer()).child(rail_item(
+            "app-settings",
+            "settings",
+            tr("设置"),
+            self.top_menu == Some(TopMenu::Settings),
+            cx,
+            |s, w, c| s.show_top(TopMenu::Settings, w, c),
+        ))
+    }
+    pub(super) fn home_bar(&self, window: &Window, cx: &mut Cx) -> impl IntoElement {
+        let actions = row()
+            .h_full()
+            .flex_1()
+            .pr_4()
+            .gap_2()
+            .child(brand_mark(window.scale_factor()))
+            .when(self.tab == Tab::Settings, |r| {
+                r.child(
+                    clickable("back-to-connections", cx, Desk::go_home)
+                        .ml_2()
+                        .px_2()
+                        .gap_2()
+                        .h(px(29.))
+                        .rounded_md()
+                        .hover(|r| r.bg(palette::rgb(HOVER)))
+                        .child(glyph("arrow-left", 15., MUTED))
+                        .child(muted(tf!("返回连接列表", "Back to connections"))),
+                )
+            })
+            .child(spacer())
+            .when(
+                self.tab == Tab::Home && self.sessions().any(|ws| ws.active.is_some()),
+                |r| {
+                    r.child(
+                        clickable("resume", cx, |s, w, c| {
+                            if let Some(uid) = s
+                                .last_workspace
+                                .filter(|id| s.parked.get(id).is_some_and(|ws| ws.active.is_some()))
+                            {
+                                s.activate_workspace(uid, w, c);
+                            } else {
+                                s.cycle_session(false, w, c);
+                            }
+                        })
+                        .gap_2()
+                        .h(px(29.))
+                        .px_2()
+                        .rounded_md()
+                        .hover(|r| r.bg(palette::rgb(HOVER)))
+                        .child(glyph("arrow-left", 14., MUTED))
+                        .child(muted(tr("返回工作区"))),
+                    )
+                },
+            )
+            .child(
+                clickable("learn", cx, Desk::open_learning)
+                    .h(px(29.))
+                    .px_2()
+                    .gap_2()
+                    .rounded_md()
+                    .hover(|r| r.bg(palette::rgb(HOVER)))
+                    .child(glyph("book-open", 15., MUTED))
+                    .child(muted(tr("学习中心"))),
+            )
+            .child(self.settings_button(cx));
+        TitleBar::new()
+            .h(px(BAR_HEIGHT))
+            .bg(palette::rgb(BG))
+            .border_color(palette::rgb(BG))
+            .child(actions)
+    }
+    pub(super) fn bar(&self, cx: &mut Cx) -> impl IntoElement {
+        let mut bar = row()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .pr_4()
+            .pl(px(14.))
+            .gap_2()
+            .child(
+                clickable("brand-home", cx, Desk::go_home)
+                    .child(
+                        label("RD")
+                            .text_size(px(17.))
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(palette::rgb(BRAND)),
+                    )
+                    .tooltip(|w, c| Tooltip::new(tr("首页")).build(w, c)),
+            )
+            .child(divider());
+        if let Some(p) = &self.active {
             let shortcut = if cfg!(target_os = "macos") {
                 "⌘ ⇧ K"
             } else {
@@ -349,7 +465,6 @@ impl Desk {
                 p.address
             );
             bar = bar
-                .child(spacer())
                 .child(
                     self.nav_anchors
                         .connection
@@ -357,7 +472,7 @@ impl Desk {
                             clickable("switch-connection", cx, |s, w, c| s.open_switcher(w, c))
                                 .flex_shrink(1.)
                                 .min_w_0()
-                                .max_w(px(if compact { 136. } else { 182. }))
+                                .max_w(px(264.))
                                 .h(px(28.))
                                 .px_2()
                                 .gap(px(7.))
@@ -374,17 +489,69 @@ impl Desk {
                                 .when(!self.connection_menu, |r| {
                                     r.tooltip(move |w, c| Tooltip::new(tip.clone()).build(w, c))
                                 }),
-                            false,
+                            true,
                         )
                         .flex_shrink(1.),
                 )
                 .child(
                     self.nav_anchors
                         .db
-                        .wrap(self.db_badge(p, cx), false)
+                        .wrap(self.db_badge(p, cx), true)
                         .ml_1()
                         .flex_shrink_0(),
                 )
+                .child(spacer())
+                .when(self.active.is_some() && self.history.len() == 1, |r| {
+                    let Some(sample) = self
+                        .history
+                        .values()
+                        .next()
+                        .and_then(|h| h.back())
+                        .filter(|m| m.error.is_empty())
+                    else {
+                        return r;
+                    };
+                    let mut r = r;
+                    for (icon, value, title, page) in [
+                        (
+                            "activity",
+                            tf!("{} 命令/秒", "{} ops/s", sample.ops),
+                            tr("实时监控"),
+                            None,
+                        ),
+                        (
+                            "memory-stick",
+                            super::operations_view::bytes(sample.memory),
+                            tr("内存分析"),
+                            Some(operations::Page::Memory),
+                        ),
+                        (
+                            "users",
+                            sample.clients.to_string(),
+                            tr("客户端管理"),
+                            Some(operations::Page::Clients),
+                        ),
+                    ] {
+                        r = r.child(
+                            clickable(format!("top-{icon}"), cx, move |s, w, c| {
+                                if let Some(page) = page {
+                                    s.open_ops(page, w, c)
+                                } else {
+                                    s.tab = Tab::Monitor
+                                }
+                            })
+                            .tooltip(move |w, c| Tooltip::new(title).build(w, c))
+                            .gap_1()
+                            .px_1()
+                            .h(px(23.))
+                            .rounded_md()
+                            .hover(|r| r.bg(palette::rgb(HOVER)))
+                            .child(glyph(icon, 13., MUTED))
+                            .child(value),
+                        );
+                    }
+                    r
+                })
                 .when(p.production, |r| {
                     r.child(
                         clickable("lock", cx, |s, _, _| {
@@ -414,33 +581,16 @@ impl Desk {
                         }),
                     )
                 });
-        } else {
-            bar = bar.child(spacer());
         }
-        if self.tab == Tab::Home {
-            bar = bar
-                .child(
-                    clickable("open-learning", cx, Desk::open_learning)
-                        .h(px(30.))
-                        .px_3()
-                        .gap_2()
-                        .rounded_md()
-                        .text_color(palette::rgb(BLUE))
-                        .hover(|r| r.bg(palette::rgb(CTRL)))
-                        .child(glyph("book-open", 16., BLUE))
-                        .child(tr("学习中心"))
-                        .tooltip(|w, c| Tooltip::new(tr("离线查阅命令与练习 · F1")).build(w, c)),
-                )
-                .child(divider().mx_1());
-        }
-        bar = bar.child(self.settings_button(cx).ml_1());
+        let home = self.active.is_none();
         TitleBar::new()
-            .h(px(BAR_HEIGHT))
-            .bg(palette::rgb(PANEL))
-            .border_color(palette::rgb(EDGE))
+            .pl(px(if cfg!(target_os = "macos") { 72. } else { 0. }))
+            .h(px(if home { 58. } else { BAR_HEIGHT }))
+            .bg(palette::rgb(if home { BG } else { PANEL }))
+            .border_color(palette::rgb(if home { BG } else { EDGE }))
             .child(bar)
     }
-    pub(super) fn reveal_key(&mut self, w: &mut Window, c: &mut Cx) {
+    pub(crate) fn reveal_key(&mut self, w: &mut Window, c: &mut Cx) {
         let db = &mut self.live.database;
         let Some(key) = db.page.key.as_deref() else {
             return;
@@ -456,51 +606,124 @@ impl Desk {
     }
 
     fn key_toolbar(&self, cx: &mut Cx) -> Div {
-        let tree = self.keys.layout() == Layout::Tree;
         row()
-            .px(px(12.))
-            .h(px(42.))
+            .px(px(8.))
+            .h(px(39.))
+            .mb_1()
+            .border_b_1()
+            .border_color(palette::rgb(EDGE))
             .flex_shrink_0()
-            .child(
-                segments()
-                    .child(segment("tree-mode", tr("目录"), tree, cx, |s, _, _| {
-                        s.keys.set_layout(Layout::Tree)
-                    }))
-                    .child(segment("flat-mode", tr("平铺"), !tree, cx, |s, _, _| {
-                        s.keys.set_layout(Layout::Flat)
-                    })),
-            )
-            .child(spacer())
-            .when(tree, |r| {
-                r.child(tool(
-                    "open-folders",
-                    "unfold-vertical",
-                    tr("全部展开"),
-                    MUTED,
-                    cx,
-                    |s, _, _| s.keys.expand(true),
-                ))
-                .child(tool(
-                    "close-folders",
-                    "fold-vertical",
-                    tr("全部折叠"),
-                    MUTED,
-                    cx,
-                    |s, _, _| s.keys.expand(false),
-                ))
+            .child(self.shelf_tabs(cx))
+            .when(self.shelf.section == library::Section::Keys, |r| {
+                use key_ops::MenuAction;
+                let tree = self.keys.layout() == key_tree::Layout::Tree;
+                r.child(
+                    tool(
+                        "toggle-layout",
+                        if tree { "list" } else { "folder" },
+                        if tree { tr("平铺") } else { tr("目录") },
+                        MUTED,
+                        cx,
+                        move |s, w, c| {
+                            s.menu_action(
+                                if tree {
+                                    MenuAction::FlatView
+                                } else {
+                                    MenuAction::TreeView
+                                },
+                                vec![],
+                                w,
+                                c,
+                            )
+                        },
+                    )
+                    .size(px(26.)),
+                )
             })
+            .child(self.popup_button(PopupKind::Browser, "list-actions", tr("列表操作"), cx))
+    }
+
+    pub(super) fn key_search(&self, cx: &mut Cx) -> Div {
+        let browsing = self.shelf.section == library::Section::Keys;
+        let filtered = self.search.filter != Default::default();
+        let field = if browsing {
+            &self.pattern
+        } else {
+            &self.shelf.filter
+        };
+        let search = Input::new(field)
+            .h(px(33.))
+            .text_size(px(12.))
+            .cleanable(true)
+            .prefix(glyph("search", 15., MUTED))
+            .suffix(
+                clickable("browser-quick-open", cx, Desk::open_quick)
+                    .px_1()
+                    .rounded_md()
+                    .bg(palette::rgb(CTRL))
+                    .child(muted(if cfg!(target_os = "macos") {
+                        "⌘P"
+                    } else {
+                        "Ctrl P"
+                    }))
+                    .tooltip(|w, c| Tooltip::new(super::lookup::quick_open_hint()).build(w, c)),
+            );
+        row()
+            .px(px(15.))
+            .h(px(56.))
+            .gap_2()
+            .bg(palette::rgb(BG))
+            .border_b_1()
+            .border_color(palette::rgb(EDGE))
+            .flex_shrink_0()
+            .when(browsing, |r| {
+                let label = match self.search.filter.kinds.as_slice() {
+                    [kind] => kind.to_uppercase(),
+                    [] if !filtered => tr("全部类型").to_owned(),
+                    _ => tr("高级筛选").to_owned(),
+                };
+                r.child(
+                    btn("filter-keys", label, false, cx, Desk::show_filters)
+                        .h(px(33.))
+                        .when(filtered, |v| v.text_color(palette::rgb(BLUE)))
+                        .child(glyph("chevron-down", 13., MUTED))
+                        .tooltip(|w, c| Tooltip::new(tr("高级筛选 · 类型与剩余时间")).build(w, c)),
+                )
+            })
+            .child(
+                div()
+                    .id("key-search-field")
+                    .flex_1()
+                    .min_w_0()
+                    .when(browsing, |r| {
+                        r.on_click(cx.listener(|s, _, w, c| {
+                            if s.pattern.focus_handle(c).is_focused(w)
+                                && s.quick.is_none()
+                                && s.tools.sheet.is_none()
+                            {
+                                s.tools.show_searches = !s.shelf.library.searches.is_empty();
+                                c.notify();
+                            }
+                        }))
+                    })
+                    .child(search),
+            )
             .child(tool(
-                "sort",
-                if self.keys.descending() {
-                    "arrow-down-z-a"
-                } else {
-                    "arrow-down-a-z"
-                },
-                tr("反转名称排序"),
+                "reload",
+                "refresh-cw",
+                tr("刷新列表"),
                 MUTED,
                 cx,
-                |s, _, _| s.keys.reverse(),
+                |s, _, _| s.refresh_keys(),
             ))
+            .child(
+                btn("create", "", true, cx, |s, w, c| {
+                    s.intent(Intent::New(String::new()), w, c)
+                })
+                .h(px(33.))
+                .child(glyph("plus", 15., 0xffffff))
+                .child(tr("新建 Key")),
+            )
     }
 
     fn key_cell(&self, i: usize, cx: &mut Cx) -> Stateful<Div> {
@@ -521,14 +744,25 @@ impl Desk {
         let check = target.clone();
         let line = row()
             .id(("key-row", i))
+            .group("key-row")
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |s, e: &MouseDownEvent, w, c| {
-                    s.open_popup(target.clone(), folder, e.position, w, c)
+                    s.open_popup(
+                        target.clone(),
+                        if folder {
+                            PopupKind::Folder
+                        } else {
+                            PopupKind::Key
+                        },
+                        e.position,
+                        w,
+                        c,
+                    )
                 }),
             )
             .w_full()
-            .h(px(31.))
+            .h(px(33.))
             .rounded(px(6.))
             .pl(px(8. + indent))
             .pr_2()
@@ -598,7 +832,7 @@ impl Desk {
             );
             let open = entry.open;
             return line
-                .when(selected && !open, |r| r.bg(palette::rgb(SELECT)))
+                .when(selected && !open, |r| r.bg(palette::rgb(PICK)))
                 .hover(|r| r.bg(palette::rgb(CTRL)))
                 .child(glyph(
                     if open {
@@ -612,14 +846,14 @@ impl Desk {
                 .child(glyph(
                     if open { "folder-open" } else { "folder" },
                     15.,
-                    if selected { BLUE } else { 0x94a7c5 },
+                    if selected { BRAND } else { 0x94a7c5 },
                 ))
                 .child(
                     mono(name)
                         .flex_1()
                         .truncate()
                         .text_size(px(12.))
-                        .text_color(palette::rgb(if selected { BLUE } else { FG })),
+                        .text_color(palette::rgb(if selected { BRAND } else { FG })),
                 )
                 .when(
                     self.shelf
@@ -629,16 +863,9 @@ impl Desk {
                     |r| r.child(glyph("star-fill", 12., AMBER)),
                 )
                 .child(
-                    row()
-                        .min_w(px(22.))
-                        .h(px(18.))
-                        .px(px(5.))
-                        .rounded(px(5.))
-                        .justify_center()
-                        .bg(palette::rgb(if selected { SELECT } else { CTRL }))
+                    muted(entry.count.to_string())
                         .text_size(px(11.))
-                        .text_color(palette::rgb(if selected { BLUE } else { 0xabb6ca }))
-                        .child(entry.count.to_string()),
+                        .flex_shrink_0(),
                 )
                 .tooltip(move |w, c| Tooltip::new(tip.clone()).build(w, c))
                 .on_click(cx.listener(move |s, _, _, c| {
@@ -658,11 +885,13 @@ impl Desk {
         } else {
             active.is_some_and(|d| d.key == key)
         };
-        let tip = if key.is_empty() {
-            tr("(空 Key)").into()
-        } else {
+        let tip = format!(
+            "{} · {}",
+            type_style(self.keys.kind(&key)).0,
             display_key(&key)
-        };
+        );
+        let item = Item::Key(key.clone());
+        let starred = self.shelf.library.favorites.contains(&item);
         line.when(selected, |r| {
             r.bg(palette::rgb(SELECT)).child(
                 div()
@@ -671,25 +900,46 @@ impl Desk {
                     .h(px(16.))
                     .w(px(3.))
                     .rounded_r_md()
-                    .bg(palette::rgb(0x80aaff)),
+                    .bg(palette::rgb(BLUE)),
             )
         })
         .when(!selected, |r| r.hover(|r| r.bg(palette::rgb(CTRL))))
-        .child(type_badge(self.keys.kind(&key)))
+        .child(
+            type_badge(self.keys.kind(&key))
+                .text_size(px(10.))
+                .w(px(46.)),
+        )
         .child(
             mono(name)
                 .text_size(px(12.))
-                .text_color(palette::rgb(if selected { 0xf5f8ff } else { 0xc8d1e1 }))
+                .text_color(palette::rgb(if selected { BLUE } else { 0xc8d1e1 }))
                 .truncate()
                 .flex_1(),
         )
-        .when(
-            self.shelf
-                .library
-                .favorites
-                .contains(&Item::Key(key.clone())),
-            |r| r.child(glyph("star-fill", 12., AMBER)),
-        )
+        .when_some(self.keys.stats.get(&key), |mut r, (stats, at)| {
+            if self.keys.layout() == key_tree::Layout::Flat
+                && let Some(ms) = stats.ttl_ms
+            {
+                let seconds = ms.saturating_sub(at.elapsed().as_millis() as i64).max(0) / 1000;
+                let text = match ms {
+                    -1 => tr("永久").to_string(),
+                    -2 => "—".into(),
+                    _ if seconds >= 86400 => format!("{}d", seconds / 86400),
+                    _ if seconds >= 3600 => format!("{}h {}m", seconds / 3600, seconds % 3600 / 60),
+                    _ => format!("{seconds}s"),
+                };
+                r = r.child(muted(text).text_size(px(11.)).flex_shrink_0());
+            }
+            if let Some(bytes) = stats.memory {
+                r = r.child(
+                    muted(super::operations_view::bytes(bytes))
+                        .text_size(px(11.))
+                        .flex_shrink_0(),
+                );
+            }
+            r
+        })
+        .when(starred, |r| r.child(glyph("star-fill", 12., AMBER)))
         .when(!selected && !self.tools.selecting, |r| {
             if let Some(page) = self
                 .background
@@ -705,8 +955,56 @@ impl Desk {
                 r
             }
         })
-        .when(selected && !self.tools.selecting, |r| {
-            r.child(glyph("chevron-right", 13., BLUE))
+        .when(!self.tools.selecting, |r| {
+            let target = key.clone();
+            r.child(
+                row()
+                    .absolute()
+                    .right_1()
+                    .top(px(4.))
+                    .rounded_md()
+                    .bg(palette::rgb(if selected { SELECT } else { CTRL }))
+                    .invisible()
+                    .group_hover("key-row", |v| v.visible())
+                    .child(
+                        tool(
+                            "favorite-key",
+                            if starred { "star-fill" } else { "star" },
+                            if starred {
+                                tr("取消收藏")
+                            } else {
+                                tr("添加到收藏")
+                            },
+                            if starred { AMBER } else { MUTED },
+                            cx,
+                            move |s, _, c| {
+                                c.stop_propagation();
+                                s.favorite(item.clone())
+                            },
+                        )
+                        .size(px(24.)),
+                    )
+                    .child(
+                        tool(
+                            "key-options",
+                            "ellipsis",
+                            tr("更多"),
+                            MUTED,
+                            cx,
+                            move |s, w, c| {
+                                c.stop_propagation();
+                                s.open_popup(
+                                    target.clone(),
+                                    PopupKind::Key,
+                                    w.mouse_position(),
+                                    w,
+                                    c,
+                                )
+                            },
+                        )
+                        .size(px(24.)),
+                    ),
+            )
         })
         .tooltip(move |w, c| Tooltip::new(tip.clone()).build(w, c))
         .on_click(cx.listener(move |s, event: &ClickEvent, w, c| {
@@ -727,7 +1025,7 @@ impl Desk {
         }))
     }
 
-    fn recent_patterns(&self, cx: &mut Cx) -> Div {
+    pub(super) fn recent_patterns(&self, cx: &mut Cx) -> Stateful<Div> {
         let entries = &self.shelf.library.searches;
         let mut list = col()
             .id("recent-patterns")
@@ -751,8 +1049,17 @@ impl Desk {
             );
         }
         col()
-            .mx_3()
-            .mt_1()
+            .id("key-history-popup")
+            .absolute()
+            .left(px(112.))
+            .w(px(355.))
+            .top(px(50.))
+            .occlude()
+            .shadow_lg()
+            .on_mouse_down_out(cx.listener(|s, _, _, c| {
+                s.tools.show_searches = false;
+                c.notify()
+            }))
             .p_1()
             .rounded_md()
             .bg(palette::rgb(PANEL))
@@ -762,22 +1069,16 @@ impl Desk {
                 row()
                     .px_2()
                     .h(px(26.))
-                    .child(muted(if entries.is_empty() {
-                        tr("暂无搜索记录")
-                    } else {
-                        tr("最近搜索")
-                    }))
+                    .child(muted(tr("最近搜索")))
                     .child(spacer())
-                    .when(!entries.is_empty(), |r| {
-                        r.child(
-                            clickable("erase-searches", cx, |s, _, _| {
-                                s.shelf.library.searches.clear();
-                                s.persist_library();
-                                s.tools.show_searches = false;
-                            })
-                            .child(muted(tr("清空")).text_color(palette::rgb(BLUE))),
-                        )
-                    }),
+                    .child(
+                        clickable("erase-searches", cx, |s, _, _| {
+                            s.shelf.library.searches.clear();
+                            s.persist_library();
+                            s.tools.show_searches = false;
+                        })
+                        .child(muted(tr("清空")).text_color(palette::rgb(BLUE))),
+                    ),
             )
             .child(list)
             .child(
@@ -788,106 +1089,19 @@ impl Desk {
             )
     }
     pub(super) fn key_list(&self, cx: &mut Cx) -> Div {
+        let browsing = self.shelf.section == library::Section::Keys;
         let mut list = col()
+            .relative()
             .size_full()
-            .bg(palette::rgb(0x181b22))
+            .bg(palette::rgb(BG))
             .border_r_1()
             .border_color(palette::rgb(EDGE))
-            .child(
-                row()
-                    .h(px(46.))
-                    .px(px(14.))
-                    .gap_1()
-                    .flex_shrink_0()
-                    .child(label(tr("键浏览器")).flex_shrink_0())
-                    .child(
-                        muted(format!("{}", self.keys.len()))
-                            .truncate()
-                            .text_size(px(11.))
-                            .ml_1(),
-                    )
-                    .child(spacer())
-                    .child(tool(
-                        "quick-open",
-                        "search",
-                        if cfg!(target_os = "macos") {
-                            tr("快速打开 Key · ⌘P")
-                        } else {
-                            tr("快速打开 Key · Ctrl+P")
-                        },
-                        MUTED,
-                        cx,
-                        |s, w, c| s.open_quick(w, c),
-                    ))
-                    .child(tool(
-                        "reload",
-                        "refresh-cw",
-                        tr("刷新列表"),
-                        MUTED,
-                        cx,
-                        |s, w, c| {
-                            s.open_section(library::Section::Keys, 0, w, c);
-                            s.refresh_keys()
-                        },
-                    ))
-                    .child(
-                        btn("create", "", false, cx, |s, w, c| {
-                            s.intent(Intent::New(String::new()), w, c)
-                        })
-                        .px_2()
-                        .h(px(27.))
-                        .child(glyph("plus", 13., FG))
-                        .child(tr("新建 Key")),
-                    ),
-            )
-            .child(self.shelf_tabs(cx));
-        if self.shelf.section != library::Section::Keys {
+            .child(self.key_toolbar(cx));
+        if !browsing {
             return list.child(self.library_panel(cx));
         }
+        let filtered = self.search.filter != Default::default();
         list = list
-            .child(
-                div().px(px(14.)).child(
-                    Input::new(&self.pattern)
-                        .text_size(px(12.))
-                        .cleanable(true)
-                        .prefix(glyph("search", 14., MUTED))
-                        .suffix(
-                            row()
-                                .gap_1()
-                                .child(
-                                    tool(
-                                        "search-history",
-                                        "rotate-ccw-clock",
-                                        tr("最近搜索"),
-                                        if self.tools.show_searches {
-                                            BLUE
-                                        } else {
-                                            MUTED
-                                        },
-                                        cx,
-                                        |s, _, _| {
-                                            s.tools.show_searches = !s.tools.show_searches;
-                                        },
-                                    )
-                                    .size(px(18.)),
-                                )
-                                .child(
-                                    tool(
-                                        "find",
-                                        "corner-down-left",
-                                        tr("回车搜索 · 默认包含匹配，= 精确匹配，支持 * 和 ?"),
-                                        MUTED,
-                                        cx,
-                                        |s, w, c| {
-                                            s.open_section(library::Section::Keys, 0, w, c);
-                                            s.submit_search(c)
-                                        },
-                                    )
-                                    .size(px(18.)),
-                                ),
-                        ),
-                ),
-            )
             .when(
                 self.search
                     .has_pending_input(&self.pattern.read(cx).value()),
@@ -913,6 +1127,17 @@ impl Desk {
                                     .flex_1(),
                             )
                             .child(
+                                tool(
+                                    "find",
+                                    "corner-down-left",
+                                    tr("回车搜索 · 默认包含匹配，= 精确匹配，支持 * 和 ?"),
+                                    BLUE,
+                                    cx,
+                                    |s, _, c| s.submit_search(c),
+                                )
+                                .size(px(22.)),
+                            )
+                            .child(
                                 clickable("restore-key-search", cx, |s, w, c| {
                                     set(&s.pattern, s.search.query.clone(), w, c);
                                     w.focus(&s.focus, c);
@@ -929,19 +1154,16 @@ impl Desk {
                     )
                 },
             )
-            .when(self.tools.show_searches, |r| {
-                r.child(self.recent_patterns(cx))
-            })
-            .child(self.data_toolbar(cx))
-            .when(self.search.filter != Default::default(), |r| {
-                r.child(self.filter_summary(cx))
-            })
-            .child(self.key_toolbar(cx));
+            .when(filtered, |r| r.child(self.filter_summary(cx)))
+            .when(self.tools.selecting, |r| {
+                r.child(self.selection_toolbar(cx))
+            });
         let n = self.keys.rows().len();
         let cells = uniform_list(
             ("keys", self.uid as usize),
             n,
             cx.processor(|s, range: std::ops::Range<usize>, _, cx| {
+                s.keys.visible = range.clone();
                 range.map(|i| s.key_cell(i, cx)).collect::<Vec<_>>()
             }),
         )
@@ -1006,14 +1228,14 @@ impl Desk {
                 .m_3(),
             )
         }
-        if self.tools.selecting {
+        if self.tools.selecting && !self.tools.selected.is_empty() {
             list = list.child(self.selection_footer(cx));
         }
         list
     }
     pub(super) fn footer(&self, cx: &mut Cx) -> Div {
         let mut bar = row()
-            .h(px(30.))
+            .h(px(34.))
             .flex_shrink_0()
             .bg(palette::rgb(PANEL))
             .border_t_1()
@@ -1024,6 +1246,14 @@ impl Desk {
             .text_color(palette::rgb(MUTED));
         if let Some(p) = &self.active {
             bar = bar
+                .when(
+                    matches!(self.tab, Tab::Data | Tab::Console | Tab::Journal),
+                    |r| {
+                        r.child(self.dock_button(Dock::Console, cx))
+                            .child(self.dock_button(Dock::Journal, cx))
+                            .child(divider())
+                    },
+                )
                 .child(dot(GREEN))
                 .child(tr("已连接"))
                 .child(divider())
@@ -1054,57 +1284,6 @@ impl Desk {
                     .truncate()
                     .text_color(palette::rgb(AMBER)),
             )
-        })
-        .when(self.active.is_some() && self.history.len() == 1, |r| {
-            let Some(sample) = self
-                .history
-                .values()
-                .next()
-                .and_then(|h| h.back())
-                .filter(|m| m.error.is_empty())
-            else {
-                return r;
-            };
-            let mut r = r;
-            for (icon, value, title, page) in [
-                (
-                    "activity",
-                    tf!("{} 命令/秒", "{} ops/s", sample.ops),
-                    tr("实时监控"),
-                    None,
-                ),
-                (
-                    "memory-stick",
-                    super::operations_view::bytes(sample.memory),
-                    tr("内存分析"),
-                    Some(operations::Page::Memory),
-                ),
-                (
-                    "users",
-                    sample.clients.to_string(),
-                    tr("客户端管理"),
-                    Some(operations::Page::Clients),
-                ),
-            ] {
-                r = r.child(
-                    clickable(format!("footer-{icon}"), cx, move |s, w, c| {
-                        if let Some(page) = page {
-                            s.open_ops(page, w, c)
-                        } else {
-                            s.tab = Tab::Monitor
-                        }
-                    })
-                    .tooltip(move |w, c| Tooltip::new(title).build(w, c))
-                    .gap_1()
-                    .px_1()
-                    .h(px(23.))
-                    .rounded_md()
-                    .hover(|r| r.bg(palette::rgb(HOVER)))
-                    .child(glyph(icon, 13., MUTED))
-                    .child(value),
-                );
-            }
-            r.child(divider())
         })
         .child(format!("{APP_NAME}   {}", env!("CARGO_PKG_VERSION")))
     }

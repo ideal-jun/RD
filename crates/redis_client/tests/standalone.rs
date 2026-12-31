@@ -68,6 +68,12 @@ fn roundtrip() -> Result<()> {
         assert_eq!(a.scan("*", Scan::default()).await?.keys, [b"test-db".to_vec()]);
         assert!(matches!(a.select_database(32).await?, Selection::Rejected(_)));
         assert_eq!(a.pttl(b"test-db").await?, -1);
+        let stats = a.key_stats(vec![b"test-db".to_vec(), b"missing".to_vec()]).await;
+        assert_eq!(stats.len(), 2);
+        assert_eq!(stats[0].1.ttl_ms, Some(-1));
+        assert!(stats[0].1.memory.is_some_and(|n| n > 0));
+        assert_eq!(stats[1].1.ttl_ms, Some(-2));
+        assert_eq!(stats[1].1.memory, None);
         let sample=a.metrics().await.remove(0);
         assert_eq!(sample.key_counts.unwrap().get(&31), Some(&1));
         let mut draft = Change::for_key(b"test-db".to_vec(), "string".into(), Action::Update);
@@ -125,6 +131,9 @@ fn roundtrip() -> Result<()> {
                 .await
                 .is_err()
         );
+        let denied = viewer.key_stats(vec![b"order:1042".to_vec()]).await;
+        assert_eq!(denied.len(), 1);
+        assert!(denied[0].1.memory.is_none() && denied[0].1.ttl_ms.is_none());
         let restricted_list = viewer.databases().await;
         assert!(restricted_list.limit.is_none() && restricted_list.keys.is_none());
         assert!(matches!(viewer.select_database(1).await?,Selection::Rejected(s) if s.contains("SELECT")));

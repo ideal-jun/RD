@@ -14,7 +14,7 @@
 
 Browse keys, edit data, debug messages, and monitor Redis in one window. Each connection and database keeps its own tabs, filters, and drafts. You can also practice commands offline without a Redis server.
 
-RD defaults to Simplified Chinese. Open the gear menu in the top right of Home, the workspace, or the Learning Center. Under **Language** (界面语言), select **English** or **简体中文**. RD remembers your choice.
+RD defaults to Simplified Chinese. Open the gear menu at the top right. In builds from the latest source, the workspace gear is at the bottom left. Under **Language** (界面语言), select **English** or **简体中文**. RD remembers your choice.
 
 ![RD workspace with a directory tree on the left and an editable Redis hash on the right](docs/screenshots/editor.jpg)
 

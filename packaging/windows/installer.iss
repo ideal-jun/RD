@@ -1,7 +1,7 @@
 [Setup]
 AppId=dev.redisdesk.desktop
 AppName=RD
-AppVersion=1.0.0
+AppVersion=1.1.0
 DefaultDirName={localappdata}\Programs\RD
 PrivilegesRequired=lowest
 OutputDir=..\..\dist

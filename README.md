@@ -14,20 +14,20 @@
 
 在同一个窗口里查找 Key、编辑数据、调试消息和查看实例状态。切换连接或 DB 时，各自的标签页、搜索条件和草稿独立保留。没有 Redis 实例也能打开学习中心，直接练习命令。
 
-源码构建版默认使用简体中文。点击首页、工作区或学习中心右上角的齿轮，在 **设置 → 界面语言** 中切换语言，重启后保留选择。已发布的 v1.0.0 安装包仅支持简体中文。
+RD 默认使用简体中文。点击首页、工作区或学习中心右上角的齿轮，在 **设置 → 界面语言** 中切换语言，重启后保留选择。
 
 ![RD 数据工作区，左侧按目录浏览 Key，右侧查看和编辑 Hash 字段](docs/screenshots/editor.jpg)
 
-## 下载 v1.0.0
+## 下载 v1.1.0
 
 | 平台 | 架构 | 下载 | 使用方式 |
 | --- | --- | --- | --- |
-| macOS | Apple Silicon | [DMG](https://github.com/ideal-jun/RD/releases/download/v1.0.0/RD-v1.0.0-macos-arm64.dmg) | 将 RD 拖入「应用程序」 |
-| macOS | Intel | [DMG](https://github.com/ideal-jun/RD/releases/download/v1.0.0/RD-v1.0.0-macos-x86_64.dmg) | 将 RD 拖入「应用程序」 |
-| Windows | x64 | [安装程序](https://github.com/ideal-jun/RD/releases/download/v1.0.0/RD-v1.0.0-windows-x86_64-setup.exe) · [便携 ZIP](https://github.com/ideal-jun/RD/releases/download/v1.0.0/RD-v1.0.0-windows-x86_64.zip) | 运行安装程序，或解压后打开 `RD.exe` |
-| Linux | x64 | [DEB](https://github.com/ideal-jun/RD/releases/download/v1.0.0/RD-v1.0.0-linux-x86_64.deb) | 在下载目录运行 `sudo apt install ./RD-v1.0.0-linux-x86_64.deb` |
+| macOS | Apple Silicon | [DMG](https://github.com/ideal-jun/RD/releases/download/v1.1.0/RD-v1.1.0-macos-arm64.dmg) | 将 RD 拖入「应用程序」 |
+| macOS | Intel | [DMG](https://github.com/ideal-jun/RD/releases/download/v1.1.0/RD-v1.1.0-macos-x86_64.dmg) | 将 RD 拖入「应用程序」 |
+| Windows | x64 | [安装程序](https://github.com/ideal-jun/RD/releases/download/v1.1.0/RD-v1.1.0-windows-x86_64-setup.exe) · [便携 ZIP](https://github.com/ideal-jun/RD/releases/download/v1.1.0/RD-v1.1.0-windows-x86_64.zip) | 运行安装程序，或解压后打开 `RD.exe` |
+| Linux | x64 | [DEB](https://github.com/ideal-jun/RD/releases/download/v1.1.0/RD-v1.1.0-linux-x86_64.deb) | 在下载目录运行 `sudo apt install ./RD-v1.1.0-linux-x86_64.deb` |
 
-[发布说明](https://github.com/ideal-jun/RD/releases/tag/v1.0.0) · [SHA-256 校验清单](https://github.com/ideal-jun/RD/releases/download/v1.0.0/SHA256SUMS) · [平台验收记录](docs/release-v1.md)
+[发布说明](https://github.com/ideal-jun/RD/releases/tag/v1.1.0) · [SHA-256 校验清单](https://github.com/ideal-jun/RD/releases/download/v1.1.0/SHA256SUMS) · [v1.0.0 平台验收记录](docs/release-v1.md)
 
 macOS 版使用本地签名，尚未经过 Apple 公证。Windows 版未签名。系统可能提示无法验证发布者。Linux 版在 Ubuntu 24.04 上测试。
 

@@ -2,6 +2,7 @@
   <img src="assets/redis-desk.png" width="96" height="96" alt="RD">
 </p>
 <h1 align="center">RD</h1>
+<p align="center"><strong>简体中文</strong> · <a href="README.en.md" lang="en">English</a></p>
 <p align="center"><strong>用 Rust 和 GPUI 构建的 Redis 桌面客户端</strong></p>
 <p align="center">
   <a href="https://github.com/ideal-jun/RD/releases/latest">下载最新版</a> ·
@@ -72,6 +73,6 @@ python3 tests/demo.py --workspace --ops
 
 ## 开发与发布
 
-[使用与开发手册](docs/guide.md) · [版本路线](PLAN.md) · [自动构建与发布](docs/publishing.md) · [MIT 许可证](LICENSE)
+[使用与开发手册](docs/guide.md) · [自动构建与发布](docs/publishing.md) · [MIT 许可证](LICENSE)
 
 提交问题时请附上 RD 版本、操作系统和复现步骤。请先移除连接凭据、业务数据和私有地址。

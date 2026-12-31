@@ -20,3 +20,5 @@
 *.aof
 *.log
 __pycache__/
+
+/PLAN.md

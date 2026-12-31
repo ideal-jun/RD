@@ -5,7 +5,7 @@
 ## 发布前
 
 1. 同步根目录 `Cargo.toml` 的工作区版本、`packaging/macos/Info.plist` 的短版本和 `packaging/windows/installer.iss` 的 AppVersion。递增 Mac 构建号，更新并提交 Cargo.lock。
-2. 更新 README 的版本、下载链接和验收说明。可选的发布说明放在 `docs/releases/v1.2.3.md`，未提供时 GitHub 自动生成变更记录。
+2. 同步更新 `README.md` 和 `README.en.md` 的版本、下载链接和验收说明。可选的发布说明放在 `docs/releases/v1.2.3.md`，未提供时 GitHub 自动生成变更记录。
 3. 在 Actions 中手动运行 Desktop checks and packages，检查各平台结果。Windows 托管任务验证原生编译、安装、覆盖安装、文件一致性与卸载。它使用 `-Offline`，不验证窗口与真实 Redis 的交互。完整测试请在有 Redis 工具的干净 Windows 桌面上运行 `./packaging/windows/package.ps1 -VerifyInstall`。
 4. 确认当前提交已推送到主分支，并且没有相同的标签或 Release。下面以将来的版本为例。
 

@@ -2,7 +2,7 @@
 
 [MIT 许可证](../LICENSE) · [学习中心](redis-learning.md) · [反馈问题](https://github.com/ideal-jun/RD/issues)
 
-[开发计划与版本路线](../PLAN.md) · [1.0 验收报告与复测方法](release-v1.md)
+[简体中文](../README.md) · [English](../README.en.md) · [1.0 验收报告与复测方法](release-v1.md)
 
 Rust 与 GPUI 编写的 Redis 桌面客户端，当前是 1.0.0 版。首页右上角的「学习中心」可直接离线使用。首个经过实机验证的平台为 Intel Mac。从首页进入双栏工作区，可同时保持多个连接在线、切换数据库、检索 Key、查看内容和编辑草稿。顶部可切换命令控制台、消息调试、实时监控、慢查询、运维分析和操作记录。
 

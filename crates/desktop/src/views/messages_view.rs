@@ -1,5 +1,7 @@
 use super::operations_view::{empty, frame, notice, table_header};
 use super::*;
+use desk_core::i18n::tr;
+use desk_core::tf;
 use gpui_kit::component::input::Textarea;
 
 fn chip(text: &str, color: u32) -> Div {
@@ -35,7 +37,7 @@ impl Desk {
             Some(Confirm::Publish(p)) => {
                 box_ = box_.child(label(p.channel.clone())).child(
                     mono(if p.body.is_empty() {
-                        "(空消息)".into()
+                        tr("(空消息)").into()
                     } else {
                         preview(&p.body, 1200)
                     })
@@ -49,7 +51,7 @@ impl Desk {
                     display_key(&m.group)
                 )));
                 if let desk_redis_client::Settlement::Claim { target, .. } = &m.action {
-                    box_ = box_.child(muted(format!("目标消费者  {target}")));
+                    box_ = box_.child(muted(tf!("目标消费者  {target}", "Target  {target}")));
                 }
                 for entry in &m.entries {
                     box_ = box_.child(
@@ -65,8 +67,10 @@ impl Desk {
     pub(super) fn message_view(&self, c: &mut Cx) -> Div {
         let m = &self.messages;
         let mut tabs = segments();
-        for (stream, title, icon) in [(false, "Pub/Sub", "radio"), (true, "Stream 消费", "layers")]
-        {
+        for (stream, title, icon) in [
+            (false, "Pub/Sub", "radio"),
+            (true, tr("Stream 消费"), "layers"),
+        ] {
             let selected = stream == m.stream;
             let color = if selected { BLUE } else { MUTED };
             tabs = tabs.child(
@@ -92,14 +96,14 @@ impl Desk {
             row()
                 .flex_shrink_0()
                 .gap_3()
-                .child(heading("消息调试"))
+                .child(heading(tr("消息调试")))
                 .child(tabs)
                 .child(spacer())
                 .child(
                     muted(if m.stream {
-                        "消费组和待确认消息仅属于当前 DB"
+                        tr("消费组和待确认消息仅属于当前 DB")
                     } else {
-                        "频道在同一实例的所有 DB 之间共享"
+                        tr("频道在同一实例的所有 DB 之间共享")
                     })
                     .truncate(),
                 ),
@@ -153,13 +157,13 @@ impl Desk {
                             .hover(|r| r.bg(palette::rgb(HOVER)))
                             .child(dot(if pattern { AMBER } else { GREEN }))
                             .child(mono(t.name.clone()).truncate().flex_1().text_size(px(12.)))
-                            .when(pattern, |r| r.child(chip("模式", AMBER)))
+                            .when(pattern, |r| r.child(chip(tr("模式"), AMBER)))
                             .tooltip(move |w, c| Tooltip::new(title.clone()).build(w, c)),
                         )
                         .child(tool(
                             "remove-topic",
                             "x",
-                            "取消订阅",
+                            tr("取消订阅"),
                             MUTED,
                             c,
                             move |s, _, _| s.listen(topic.clone(), false),
@@ -168,7 +172,11 @@ impl Desk {
                 );
             }
         } else {
-            topics = topics.child(muted("可同时订阅多个频道和模式").py_2().text_size(px(11.)));
+            topics = topics.child(
+                muted(tr("可同时订阅多个频道和模式"))
+                    .py_2()
+                    .text_size(px(11.)),
+            );
         }
         let count = m.subscription.as_ref().map_or(0, |s| s.topics.len());
         let top = frame()
@@ -178,7 +186,7 @@ impl Desk {
             .child(
                 row()
                     .gap_2()
-                    .child(label("订阅"))
+                    .child(label(tr("订阅")))
                     .child(chip(
                         &count.to_string(),
                         if count > 0 { GREEN } else { MUTED },
@@ -186,10 +194,10 @@ impl Desk {
                     .child(spacer())
                     .child(
                         segments()
-                            .child(segment("topic", "频道", !m.pattern, c, |s, _, _| {
+                            .child(segment("topic", tr("频道"), !m.pattern, c, |s, _, _| {
                                 s.messages.pattern = false
                             }))
-                            .child(segment("pattern", "模式", m.pattern, c, |s, _, _| {
+                            .child(segment("pattern", tr("模式"), m.pattern, c, |s, _, _| {
                                 s.messages.pattern = true
                             })),
                     ),
@@ -204,7 +212,7 @@ impl Desk {
                             .child(Input::new(&m.topic).text_size(px(12.))),
                     )
                     .child(
-                        btn("listen", "订阅", true, c, |s, w, c| {
+                        btn("listen", tr("订阅"), true, c, |s, w, c| {
                             s.subscribe_topic(w, c)
                         })
                         .px_2()
@@ -213,9 +221,9 @@ impl Desk {
             )
             .child(
                 muted(if m.pattern {
-                    "例如 orders:*，匹配多个频道"
+                    tr("例如 orders:*，匹配多个频道")
                 } else {
-                    "精确匹配，例如 orders:new"
+                    tr("精确匹配，例如 orders:new")
                 })
                 .text_size(px(11.)),
             )
@@ -226,14 +234,14 @@ impl Desk {
             .flex_shrink_0()
             .child(
                 row()
-                    .child(label("发布消息"))
+                    .child(label(tr("发布消息")))
                     .child(spacer())
-                    .when(self.locked, |r| r.child(chip("只读", AMBER))),
+                    .when(self.locked, |r| r.child(chip(tr("只读"), AMBER))),
             )
             .child(Input::new(&m.publish_to).text_size(px(12.)))
             .child(
                 Textarea::new(&m.body)
-                    .aria_label("发布内容")
+                    .aria_label(tr("发布内容"))
                     .text_size(px(12.))
                     .line_height(px(18.)),
             )
@@ -248,7 +256,7 @@ impl Desk {
                             .text_color(palette::rgb(GREEN)),
                     )
                     .child(
-                        btn("publish", "发布", true, c, |s, w, c| {
+                        btn("publish", tr("发布"), true, c, |s, w, c| {
                             s.review_publish(w, c)
                         })
                         .child(glyph("send", 13., 0xffffff))
@@ -266,11 +274,11 @@ impl Desk {
         let m = &self.messages;
         let active = m.subscription.is_some();
         let status = if m.paused {
-            format!("暂停 · +{}", m.waiting)
+            tf!("暂停 · +{}", "Paused · +{}", m.waiting)
         } else if active {
-            "接收中".into()
+            tr("接收中").into()
         } else {
-            "未订阅".into()
+            tr("未订阅").into()
         };
         let mut inbox = frame()
             .flex_1()
@@ -302,7 +310,7 @@ impl Desk {
                     .child(
                         btn(
                             "pause",
-                            if m.paused { "继续" } else { "暂停" },
+                            if m.paused { tr("继续") } else { tr("暂停") },
                             false,
                             c,
                             |s, _, _| {
@@ -318,7 +326,7 @@ impl Desk {
                     .child(tool(
                         "clear-packets",
                         "trash",
-                        "清空消息记录",
+                        tr("清空消息记录"),
                         MUTED,
                         c,
                         |s, w, c| s.messages.clear(w, c),
@@ -327,19 +335,31 @@ impl Desk {
             .child(
                 table_header()
                     .gap_3()
-                    .child(muted("接收时间").w(px(103.)))
-                    .child(muted("频道").w(relative(0.27)))
-                    .child(muted("消息内容"))
+                    .child(muted(tr("接收时间")).w(px(103.)))
+                    .child(muted(tr("频道")).w(relative(0.27)))
+                    .child(muted(tr("消息内容")))
                     .child(spacer())
-                    .child(muted("大小")),
+                    .child(muted(tr("大小"))),
             );
         if m.visible.is_empty() {
             inbox = inbox.child(if !m.history.is_empty() {
-                empty("list-filter", "没有匹配的消息", "试试其他关键词或清除筛选")
+                empty(
+                    "list-filter",
+                    tr("没有匹配的消息"),
+                    tr("试试其他关键词或清除筛选"),
+                )
             } else if active {
-                empty("radio", "等待消息", "可在左侧发布消息，或从其他客户端发送")
+                empty(
+                    "radio",
+                    tr("等待消息"),
+                    tr("可在左侧发布消息，或从其他客户端发送"),
+                )
             } else {
-                empty("inbox", "尚未订阅", "在左侧输入频道名称，或切换到模式订阅")
+                empty(
+                    "inbox",
+                    tr("尚未订阅"),
+                    tr("在左侧输入频道名称，或切换到模式订阅"),
+                )
             });
         } else {
             inbox = inbox.child(
@@ -354,7 +374,7 @@ impl Desk {
                                 let id = msg.id;
                                 let selected = m.selected == Some(id);
                                 let text = if msg.text.is_empty() {
-                                    "(空消息)".into()
+                                    tr("(空消息)").into()
                                 } else {
                                     preview(&msg.text, 140)
                                 };
@@ -407,7 +427,11 @@ impl Desk {
             right = right.child(notice(e.clone()));
         }
         if m.dropped > 0 {
-            right = right.child(notice(format!("缓冲已满，累计跳过 {} 条消息", m.dropped)));
+            right = right.child(notice(tf!(
+                "缓冲已满，累计跳过 {} 条消息",
+                "Buffer full. Skipped {} messages",
+                m.dropped
+            )));
         }
         right = right.child(inbox);
         if let Some(msg) = m.current() {
@@ -418,10 +442,10 @@ impl Desk {
                 .px_3()
                 .child(label(preview(&msg.channel, 90)).truncate())
                 .when_some(msg.pattern.as_ref(), |r, p| {
-                    r.child(muted(format!("匹配 {p}")).truncate())
+                    r.child(muted(tf!("匹配 {p}", "Match {p}")).truncate())
                 })
                 .when(msg.binary, |r| r.child(chip("HEX", AMBER)))
-                .when(msg.truncated, |r| r.child(chip("部分预览", AMBER)))
+                .when(msg.truncated, |r| r.child(chip(tr("部分预览"), AMBER)))
                 .child(spacer());
             if m.json {
                 let id = msg.id;
@@ -436,7 +460,7 @@ impl Desk {
                         ))
                         .child(segment(
                             "packet-raw",
-                            "原文",
+                            tr("原文"),
                             !m.pretty,
                             c,
                             move |s, w, c| s.messages.select(id, false, w, c),
@@ -449,19 +473,20 @@ impl Desk {
                     .child(header.child(tool(
                         "copy-packet",
                         "copy",
-                        "复制消息原文或十六进制预览",
+                        tr("复制消息原文或十六进制预览"),
                         MUTED,
                         c,
                         |s, _, c| {
                             if let Some(msg) = s.messages.current() {
                                 c.write_to_clipboard(ClipboardItem::new_string(msg.text.clone()));
-                                s.note("已复制消息");
+                                s.note(tr("已复制消息"));
                             }
                         },
                     )))
                     .child(detail_editor(&m.editor)),
             );
         }
-        right.child(muted("仅保留最近 500 条或 4 MiB · 暂停显示时仍接收消息").text_size(px(11.)))
+        right
+            .child(muted(tr("仅保留最近 500 条或 4 MiB · 暂停显示时仍接收消息")).text_size(px(11.)))
     }
 }

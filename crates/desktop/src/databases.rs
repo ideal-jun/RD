@@ -1,6 +1,8 @@
 //! One authenticated connection and one acknowledged DB at a time. Keep editor
 //! state in memory per DB, never let a pending SELECT change the UI early.
 use super::*;
+use desk_core::i18n::tr;
+use desk_core::tf;
 use desk_redis_client::Databases;
 
 use std::collections::BTreeSet;
@@ -48,7 +50,14 @@ impl Options {
     }
     pub fn validate(&self, db: u32) -> Result<()> {
         if let Self::Range(n) = self {
-            ensure!(db < *n, "DB 编号范围为 0 至 {}", n - 1);
+            ensure!(
+                db < *n,
+                tf!(
+                    "DB 编号范围为 0 至 {}",
+                    "DB must be between 0 and {}",
+                    n - 1
+                )
+            );
         }
         Ok(())
     }
@@ -91,7 +100,7 @@ impl Desk {
         if self.active.as_ref().is_some_and(|p| p.db == db) {
             set(&self.cmd, "", w, c);
             self.console.result = None;
-            self.note(format!("当前已是 DB {db}"));
+            self.note(tf!("当前已是 DB {db}", "Already in DB {db}"));
             return;
         }
         self.begin_db_switch(Some(db), w, c);
@@ -102,11 +111,11 @@ impl Desk {
         }
         let Some(p) = &self.active else { return };
         let blocked = if p.mode == Mode::Cluster {
-            Some("Cluster 仅支持 DB 0")
+            Some(tr("Cluster 仅支持 DB 0"))
         } else if self.analysis.progress.is_some() {
-            Some("请先停止大 Key 检测或等待检测完成")
+            Some(tr("请先停止大 Key 检测或等待检测完成"))
         } else if self.console.running.is_some() {
-            Some("请先停止脚本或等待当前命令结束")
+            Some(tr("请先停止脚本或等待当前命令结束"))
         } else {
             None
         };
@@ -121,7 +130,7 @@ impl Desk {
         self.completion = None;
         self.tools.show_searches = false;
         let text = target.map(|db| db.to_string()).unwrap_or_default();
-        let field = input(&text, "输入 DB 编号", false, w, c);
+        let field = input(&text, tr("输入 DB 编号"), false, w, c);
         c.subscribe_in(&field, w, |desk, field, event: &InputEvent, w, c| {
             let Some(picker) = desk.db_picker.as_mut() else {
                 return;
@@ -300,7 +309,7 @@ impl Desk {
             self.console_mode(self.console.multi, w, c);
         }
         self.refresh_instance_panel();
-        self.note(format!("已切换到 DB {db}"));
+        self.note(tf!("已切换到 DB {db}", "Switched to DB {db}"));
         self.refresh_keys();
         self.send(Req::Tick(self.page.key.clone()));
     }

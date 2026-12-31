@@ -1,5 +1,7 @@
 //! Offline learning sessions. The only serializable state is a small set of
 //! catalog identifiers. Neither the terminal nor the engine owns a connection.
+use desk_core::i18n::tr;
+use desk_core::tf;
 mod catalog;
 mod engine;
 mod labs;
@@ -23,33 +25,38 @@ impl Command {
         let q = q.trim().to_ascii_lowercase();
         [
             self.name,
-            self.title,
-            self.description,
-            g.title,
+            tr(self.title),
+            tr(self.description),
+            tr(g.title),
             g.kind,
             g.tag,
         ]
         .iter()
         .any(|t| t.to_ascii_lowercase().contains(&q))
-            || self
-                .examples
-                .iter()
-                .any(|ex| ex.title.contains(&q) || ex.note.contains(&q))
+            || self.examples.iter().any(|ex| {
+                tr(ex.title).to_ascii_lowercase().contains(&q)
+                    || tr(ex.note).to_ascii_lowercase().contains(&q)
+            })
     }
     pub fn help(&self) -> String {
-        let mut text = format!(
+        let mut text = tf!(
             "{} {}\n{} · Redis {} 起 · {}\n{}",
+            "{} {}\n{} · Since Redis {} · {}\n{}",
             self.name,
             self.syntax,
-            if self.write { "写入" } else { "只读" },
+            if self.write {
+                tr("写入")
+            } else {
+                tr("只读")
+            },
             self.since,
-            self.cost,
-            self.description
+            tr(self.cost),
+            tr(self.description)
         );
         for (heading, rows) in HEADINGS.iter().zip(self.details) {
-            text.push_str(&format!("\n{heading}"));
+            text.push_str(&format!("\n{}", tr(heading)));
             for (k, v) in rows {
-                text.push_str(&format!("\n  {k}   {v}"))
+                text.push_str(&format!("\n  {}   {}", tr(k), tr(v)))
             }
         }
         for ex in self.examples {
@@ -60,7 +67,9 @@ impl Command {
 }
 fn help(query: &str) -> String {
     if query.is_empty() {
-        let mut text = String::from("# help SET 查看用法，help @string 查看分类，:lab 列出练习。");
+        let mut text = String::from(tr(
+            "# help SET 查看用法，help @string 查看分类，:lab 列出练习。",
+        ));
         for (id, g) in GROUPS.iter().enumerate() {
             let names = COMMANDS
                 .iter()
@@ -70,7 +79,7 @@ fn help(query: &str) -> String {
                 .join("  ");
             text.push_str(&format!("\n{:<14} {names}", g.tag))
         }
-        text.push_str("\n# :why 解释结果   :time 60 快进   clear 清屏   :reset 重置数据\n# :hint 提示   :answer 填入答案   :retry 重试   :exit 返回自由练习");
+        text.push_str(tr("\n# :why 解释结果   :time 60 快进   clear 清屏   :reset 重置数据\n# :hint 提示   :answer 填入答案   :retry 重试   :exit 返回自由练习"));
         return text;
     }
     if let Some(d) = command(query) {
@@ -83,10 +92,10 @@ fn help(query: &str) -> String {
     let lines = COMMANDS
         .iter()
         .filter(|d| group.map_or_else(|| d.matches(query), |g| d.group == g))
-        .map(|d| format!("{:<11} {}  ·  {}", d.name, d.title, d.cost))
+        .map(|d| format!("{:<11} {}  ·  {}", d.name, tr(d.title), tr(d.cost)))
         .collect::<Vec<_>>();
     if lines.is_empty() {
-        "# 未找到相关命令，输入 help 查看支持范围。".into()
+        tr("# 未找到相关命令，输入 help 查看支持范围。").into()
     } else {
         lines.join("\n")
     }
@@ -245,9 +254,9 @@ impl Course {
                 "\n# [{}/{}] {}",
                 step + 1,
                 lab.tasks.len(),
-                task.instruction
+                tr(task.instruction)
             ),
-            None => "\n# 挑战完成！:exit 返回自由练习，:reset 重做本题。".into(),
+            None => tr("\n# 挑战完成！:exit 返回自由练习，:reset 重做本题。").into(),
         }
     }
     pub fn answer(&self) -> Option<&'static str> {
@@ -289,13 +298,17 @@ impl Course {
             if valid_clock && labs::passes(i, room.step, &room.db, name, args, &reply) {
                 room.step += 1;
                 room.checkpoint = room.db.clone();
-                text.push_str(&format!("\n# ✓ 第 {} 步通过", room.step));
+                text.push_str(&tf!(
+                    "\n# ✓ 第 {} 步通过",
+                    "\n# ✓ Step {} passed",
+                    room.step
+                ));
                 if room.step == LABS[i].tasks.len() {
                     self.progress.completed.insert(i);
                 }
                 text.push_str(&self.stage());
             } else {
-                text.push_str("\n# 尚未完成本步。:hint 查看提示，:retry 恢复本步。");
+                text.push_str(tr("\n# 尚未完成本步。:hint 查看提示，:retry 恢复本步。"));
             }
         }
         self.progress.practiced.insert(name.into());
@@ -314,7 +327,7 @@ impl Course {
             return None;
         }
         if line.len() > 2048 || line.contains(['\n', '\r']) {
-            room.record("…", "# 请一次输入一行，最多 2048 字节。".into());
+            room.record("…", tr("# 请一次输入一行，最多 2048 字节。").into());
             return None;
         }
         let parsed = line::parse(raw);
@@ -336,7 +349,7 @@ impl Course {
         {
             room.record(
                 "…",
-                "# 练习不接受凭据、连接地址或配置命令，未记录参数。".into(),
+                tr("# 练习不接受凭据、连接地址或配置命令，未记录参数。").into(),
             );
             return None;
         }
@@ -350,7 +363,7 @@ impl Course {
             room.history.truncate(120);
         }
         let Some(words) = parsed else {
-            room.why = Some("检查引号是否闭合，练习环境只支持 UTF-8 文本。".into());
+            room.why = Some(tr("检查引号是否闭合，练习环境只支持 UTF-8 文本。").into());
             room.record(raw, "Invalid argument(s)".into());
             return None;
         };
@@ -360,70 +373,92 @@ impl Course {
             ("HELP" | "?", _) => help(&args.join(" ")),
             (":WHY", []) => format!(
                 "# {}",
-                room.why.as_deref().unwrap_or("先执行一条 Redis 命令。")
+                room.why.as_deref().unwrap_or(tr("先执行一条 Redis 命令。"))
             ),
             (":LAB", []) => {
-                let mut text = String::from("# 选择一个独立场景");
+                let mut text = String::from(tr("# 选择一个独立场景"));
                 for (i, l) in LABS.iter().enumerate() {
-                    text.push_str(&format!("\n:lab {}   {}   {}", i + 1, l.title, l.commands))
+                    text.push_str(&format!(
+                        "\n:lab {}   {}   {}",
+                        i + 1,
+                        tr(l.title),
+                        l.commands
+                    ))
                 }
                 text
             }
             (":LAB", [n]) => match n.parse::<usize>() {
                 Ok(id) if (1..=LABS.len()).contains(&id) => {
                     self.switch(id);
-                    format!("# 进入{}，:exit 可返回。", LABS[id - 1].title)
+                    tf!(
+                        "# 进入{}，:exit 可返回。",
+                        "# Entering {}. Type :exit to return.",
+                        tr(LABS[id - 1].title)
+                    )
                 }
-                _ => "# 输入 :lab 查看可用场景。".into(),
+                _ => tr("# 输入 :lab 查看可用场景。").into(),
             },
             (":EXIT", []) => {
                 self.switch(0);
-                "# 已返回自由练习。".into()
+                tr("# 已返回自由练习。").into()
             }
             (":TIME", [n]) => match n.parse::<i64>() {
                 Ok(secs @ 1..=86400) => {
                     let expired = room.db.advance(secs * 1000);
-                    format!("# 时钟前进 {secs} 秒，{expired} 个键过期。")
+                    tf!(
+                        "# 时钟前进 {secs} 秒，{expired} 个键过期。",
+                        "# Advanced {secs} s. Expired keys: {expired}."
+                    )
                 }
-                _ => "# 用法为 :time 60，范围 1 到 86400 秒。".into(),
+                _ => tr("# 用法为 :time 60，范围 1 到 86400 秒。").into(),
             },
             (":SET", [opt])
                 if opt.eq_ignore_ascii_case("hints") || opt.eq_ignore_ascii_case("nohints") =>
             {
                 self.hints = opt.eq_ignore_ascii_case("hints");
                 if self.hints {
-                    "# 已开启语法提示。".into()
+                    tr("# 已开启语法提示。").into()
                 } else {
-                    "# 已关闭语法提示。".into()
+                    tr("# 已关闭语法提示。").into()
                 }
             }
             (":RESET", []) => {
                 room.reset();
-                format!("# 当前环境的数据已重置。{}", self.stage())
+                tf!(
+                    "# 当前环境的数据已重置。{}",
+                    "# Data reset.{}",
+                    self.stage()
+                )
             }
-            (":HINT" | ":ANSWER" | ":RETRY", []) if origin == 0 => "# 输入 :lab 选择练习。".into(),
+            (":HINT" | ":ANSWER" | ":RETRY", []) if origin == 0 => {
+                tr("# 输入 :lab 选择练习。").into()
+            }
             (":RETRY", []) => {
                 room.db = room.checkpoint.clone();
                 room.why = None;
-                format!("# 已恢复本步初始状态。{}", self.stage())
+                tf!(
+                    "# 已恢复本步初始状态。{}",
+                    "# Step restored.{}",
+                    self.stage()
+                )
             }
             (":HINT" | ":ANSWER", []) => match self.answer() {
                 Some(line) if cmd == ":ANSWER" => {
                     draft = Some(line);
-                    "# 已填入参考答案，按回车执行。".into()
+                    tr("# 已填入参考答案，按回车执行。").into()
                 }
                 Some(line) => {
                     let hint = command(line.split_whitespace().next().unwrap_or(""))
                         .map(|d| format!("{} {}", d.name, d.syntax))
-                        .unwrap_or_else(|| ":time 秒数".into());
+                        .unwrap_or_else(|| tr(":time 秒数").into());
                     format!("# {hint}{}", self.stage())
                 }
-                None => "# 挑战已完成，:reset 可重新练习。".into(),
+                None => tr("# 挑战已完成，:reset 可重新练习。").into(),
             },
             (name, _) if command(name).is_some() => self.run(name, args),
             _ => {
-                room.why = Some("学习终端仅执行本地支持的命令，输入 help 查看列表。".into());
-                "# 本地模拟未收录该命令或用法，输入 help 查看支持范围。".into()
+                room.why = Some(tr("学习终端仅执行本地支持的命令，输入 help 查看列表。").into());
+                tr("# 本地模拟未收录该命令或用法，输入 help 查看支持范围。").into()
             }
         };
         self.rooms[origin].record(raw, text);

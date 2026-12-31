@@ -1,5 +1,7 @@
 //! Connections are scoped to one profile. No global address or tunnel map.
 use anyhow::{Context, Result, bail, ensure};
+use desk_core::i18n::tr;
+use desk_core::tf;
 use desk_core::{Mode, Profile, Secrets, endpoint};
 use redis::{
     AsyncConnectionConfig, RedisConnectionInfo, Value, aio::MultiplexedConnection as Conn,
@@ -80,25 +82,25 @@ fn dial_error(addr: &str, sentinel: bool, error: anyhow::Error) -> anyhow::Error
         || error.is::<tokio::time::error::Elapsed>()
         || redis.is_some_and(|e| e.is_timeout())
     {
-        "连接超时，请检查网络和目标端口是否可达"
+        tr("连接超时，请检查网络和目标端口是否可达")
     } else if io == Some(ErrorKind::ConnectionRefused)
         || redis.is_some_and(|e| e.is_connection_refusal())
     {
-        "连接被拒绝，请检查服务是否已启动、地址和端口是否正确"
+        tr("连接被拒绝，请检查服务是否已启动、地址和端口是否正确")
     } else if redis.is_some_and(|e| {
         e.kind() == redis::ErrorKind::AuthenticationFailed
             || matches!(e.code(), Some("NOAUTH" | "WRONGPASS"))
             || e.detail() == Some("Authentication required.")
     }) {
         if sentinel {
-            "哨兵认证失败，请检查哨兵用户和密码"
+            tr("哨兵认证失败，请检查哨兵用户和密码")
         } else {
-            "Redis 认证失败，请检查 Redis 用户和密码"
+            tr("Redis 认证失败，请检查 Redis 用户和密码")
         }
     } else if redis.is_some_and(|e| e.detail() == Some("DB index is out of range")) {
-        "默认 DB 超出范围，请检查数据库编号"
+        tr("默认 DB 超出范围，请检查数据库编号")
     } else {
-        return error.context(format!("无法连接 {addr}"));
+        return error.context(tf!("无法连接 {addr}", "Cannot connect to {addr}"));
     };
     anyhow::anyhow!("{addr} · {reason}")
 }
@@ -117,17 +119,17 @@ fn array(v: &Value) -> Result<&[Value]> {
     if let Value::Array(items) = v {
         Ok(items)
     } else {
-        bail!("响应不是数组")
+        bail!(tr("响应不是数组"))
     }
 }
 fn at(v: &Value, i: usize) -> Result<&Value> {
-    array(v)?.get(i).context("不完整的 Redis 响应")
+    array(v)?.get(i).context(tr("不完整的 Redis 响应"))
 }
 fn bytes(v: &Value) -> Result<Vec<u8>> {
     match v {
         Value::BulkString(b) => Ok(b.clone()),
         Value::SimpleString(s) => Ok(s.as_bytes().to_vec()),
-        _ => bail!("期望字符串响应"),
+        _ => bail!(tr("期望字符串响应")),
     }
 }
 fn parse_slots(v: Value, seed: &str) -> Result<HashMap<Slot, String>> {
@@ -143,15 +145,15 @@ fn parse_slots(v: Value, seed: &str) -> Result<HashMap<Slot, String>> {
         let addr = format!("{}:{}", host, display(at(target, 1)?));
         endpoint(&addr)?;
         for n in start..=end {
-            map.insert(Slot::new(n).context("分片槽位越界")?, addr.clone());
+            map.insert(Slot::new(n).context(tr("分片槽位越界"))?, addr.clone());
         }
     }
-    ensure!(!map.is_empty(), "集群未返回主节点");
+    ensure!(!map.is_empty(), tr("集群未返回主节点"));
     Ok(map)
 }
 async fn primary(node: &mut Node) -> Result<()> {
     let role: Value = cmd("ROLE").query_async(&mut node.conn).await?;
-    ensure!(display(at(&role, 0)?) == "master", "目标节点不是主节点");
+    ensure!(display(at(&role, 0)?) == "master", tr("目标节点不是主节点"));
     Ok(())
 }
 #[derive(Default, Clone)]
@@ -240,7 +242,7 @@ impl Client {
                     .arg(&p.service)
                     .query_async(&mut node.conn)
                     .await?;
-                let (host, port) = target.context("哨兵找不到该服务")?;
+                let (host, port) = target.context(tr("哨兵找不到该服务"))?;
                 let addr = format!("{host}:{port}");
                 let mut main = dial(&addr, p, s, false).await?;
                 primary(&mut main).await?;
@@ -255,7 +257,7 @@ impl Client {
                     seed,
                 )?;
                 if c.slots.len() != 16384 {
-                    c.issues.push("部分槽位未分配".into());
+                    c.issues.push(tr("部分槽位未分配").into());
                 }
                 let targets: std::collections::BTreeSet<_> = c.slots.values().cloned().collect();
                 for addr in targets {
@@ -279,9 +281,9 @@ impl Client {
             self.slots
                 .get(&Slot::for_key(k))
                 .cloned()
-                .context("没有可用的目标分片")
+                .context(tr("没有可用的目标分片"))
         } else {
-            self.nodes.keys().next().cloned().context("未连接")
+            self.nodes.keys().next().cloned().context(tr("未连接"))
         }
     }
     pub async fn ping(&mut self) -> Result<()> {
@@ -298,7 +300,7 @@ impl Client {
                         .await?;
                 ping?;
                 match role {
-                    Ok(role) => ensure!(display(at(&role, 0)?) == "master", "集群主节点已变更"),
+                    Ok(role) => ensure!(display(at(&role, 0)?) == "master", tr("集群主节点已变更")),
                     // An account may be able to browse without ROLE permission.
                     Err(e) if matches!(e.code(), Some("NOPERM" | "ERR")) => (),
                     Err(e) => return Err(e.into()),
@@ -307,7 +309,7 @@ impl Client {
             }))
             .await?;
         } else {
-            let n = self.nodes.values_mut().next().context("未连接")?;
+            let n = self.nodes.values_mut().next().context(tr("未连接"))?;
             cmd("PING").query_async::<String>(&mut n.conn).await?;
             if self.p.mode == Mode::Sentinel {
                 primary(n).await?;
@@ -317,13 +319,19 @@ impl Client {
     }
     async fn conn(&mut self, key: &[u8]) -> Result<Conn> {
         if self.p.mode != Mode::Cluster {
-            return Ok(self.nodes.values().next().context("未连接")?.conn.clone());
+            return Ok(self
+                .nodes
+                .values()
+                .next()
+                .context(tr("未连接"))?
+                .conn
+                .clone());
         }
         let addr = self.address(key)?;
         let n = self
             .nodes
             .get_mut(&addr)
-            .with_context(|| format!("目标节点 {addr} 不可达"))?;
+            .with_context(|| tf!("目标节点 {addr} 不可达", "Node {addr} unreachable"))?;
         if let Err(e) = cmd("TYPE")
             .arg(key)
             .query_async::<String>(&mut n.conn)
@@ -331,7 +339,7 @@ impl Client {
         {
             if let Some((target, _)) = e.redirect_node() {
                 let target = target.to_string();
-                ensure!(e.code() == Some("MOVED"), "分片正在迁移，请稍后刷新");
+                ensure!(e.code() == Some("MOVED"), tr("分片正在迁移，请稍后刷新"));
                 if !self.nodes.contains_key(&target) {
                     let node = dial(&target, &self.p, &self.s, false).await?;
                     self.nodes.insert(target.clone(), node);
@@ -397,7 +405,10 @@ impl Client {
             let Some(name) = names.get(page.node) else {
                 break;
             };
-            let n = self.nodes.get_mut(name).context("节点已改变，请重新搜索")?;
+            let n = self
+                .nodes
+                .get_mut(name)
+                .context(tr("节点已改变，请重新搜索"))?;
             let reply = cmd("SCAN")
                 .arg(page.cursor)
                 .arg("MATCH")
@@ -430,7 +441,7 @@ impl Client {
                             pipe.ignore_errors().query_async(&mut n.conn).await?;
                         let mut replies = replies.into_iter();
                         for key in rows.by_ref().take(count) {
-                            let kind = match replies.next().context("类型响应不完整")? {
+                            let kind = match replies.next().context(tr("类型响应不完整"))? {
                                 Ok(Value::SimpleString(mut raw)) => {
                                     raw.make_ascii_lowercase();
                                     if raw == "rejson-rl" {
@@ -441,13 +452,13 @@ impl Client {
                                 }
                                 Ok(raw) => data::kind(&redis::from_redis_value::<String>(raw)?),
                                 Err(_) if filter.kinds.is_empty() => String::new(),
-                                Err(e) => return Err(e).context("类型筛选需要 TYPE 权限"),
+                                Err(e) => return Err(e).context(tr("类型筛选需要 TYPE 权限")),
                             };
                             let ttl = if with_ttl {
                                 let v = replies
                                     .next()
-                                    .context("过期时间响应不完整")?
-                                    .context("过期筛选需要 TTL 权限")?;
+                                    .context(tr("过期时间响应不完整"))?
+                                    .context(tr("过期筛选需要 TTL 权限"))?;
                                 Some(redis::from_redis_value::<i64>(v)?)
                             } else {
                                 None
@@ -461,7 +472,7 @@ impl Client {
                     page.cursor = cursor;
                 }
                 Err(e) if self.p.mode == Mode::Cluster => {
-                    warnings.push(format!("{name} 扫描失败 · {e}"));
+                    warnings.push(tf!("{name} 扫描失败 · {e}", "{name} scan failed · {e}"));
                     page.cursor = 0;
                 }
                 Err(e) => return Err(e.into()),
@@ -482,10 +493,10 @@ impl Client {
     }
     /// A console command cannot change the editor's DB or leave a transaction open.
     pub async fn console(&self, args: &[String]) -> Result<String> {
-        let verb = args.first().context("请输入命令")?;
+        let verb = args.first().context(tr("请输入命令"))?;
         ensure!(
             !verb.eq_ignore_ascii_case("SELECT"),
-            "请通过工作区切换数据库"
+            tr("请通过工作区切换数据库")
         );
         let addr = if self.p.mode == Mode::Cluster
             && args.len() > 1
@@ -513,7 +524,9 @@ impl Client {
             .await;
         let v = match reply {
             Err(e) if e.is_timeout() || e.is_io_error() => {
-                bail!("未收到完整返回，结果未知，请核对后再操作")
+                bail!(crate::recovery::UnknownOutcome(
+                    "未收到完整返回，结果未知，请核对后再操作"
+                ))
             }
             Err(e) => return Err(e.into()),
             Ok(v) => v,

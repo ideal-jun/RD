@@ -1,4 +1,6 @@
 use super::*;
+use desk_core::i18n::tr;
+use desk_core::tf;
 use desk_session::{CommandRecord, ConsoleReport, Script};
 
 #[derive(Default)]
@@ -140,7 +142,7 @@ impl Desk {
                 Err(e) => self.console_error(e.to_string()),
             }
         } else if self.locked && plan.risk() != Risk::Read {
-            self.console_error("只读会话禁止写入或执行未识别命令，未执行任何命令".into())
+            self.console_error(tr("只读会话禁止写入或执行未识别命令，未执行任何命令").into())
         } else if plan.risk() == Risk::Confirm {
             self.confirm = Some(Confirm::Console(plan))
         } else {
@@ -168,9 +170,17 @@ impl Desk {
             self.persist_library();
         }
         if report.error {
-            self.fail(format!("执行已停止 · 成功 {} 条", report.completed));
+            self.fail(tf!(
+                "执行已停止 · 成功 {} 条",
+                "Stopped · {} succeeded",
+                report.completed
+            ));
         } else {
-            self.note(format!("执行完成 · {} 条", report.completed));
+            self.note(tf!(
+                "执行完成 · {} 条",
+                "Done · {} commands",
+                report.completed
+            ));
         }
         self.console.output.update(cx, |editor, c| {
             editor.set_value(report.text.clone(), w, c);

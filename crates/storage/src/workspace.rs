@@ -1,5 +1,6 @@
 //! Per-target navigation data. Never serialize a Redis value, result or a Secrets object.
 use super::*;
+use desk_core::i18n::tr;
 use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -141,6 +142,23 @@ impl Store {
         Ok(())
     }
 
+    pub fn language(&self) -> Result<Option<String>> {
+        Ok(self
+            .0
+            .query_row(
+                "SELECT value FROM preferences WHERE name='language'",
+                [],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+    pub fn set_language(&self, language: &str) -> Result<()> {
+        self.0.execute(
+            "INSERT OR REPLACE INTO preferences(name,value) VALUES ('language',?1)",
+            [language],
+        )?;
+        Ok(())
+    }
     pub fn theme(&self) -> Result<Option<String>> {
         Ok(self
             .0
@@ -210,7 +228,7 @@ impl Store {
         )?;
         ensure!(
             same_target(profile, &serde_json::from_str(&data)?),
-            "连接目标已更改，未保存旧工作区"
+            tr("连接目标已更改，未保存旧工作区")
         );
         tx.execute(
             "INSERT INTO navigation(id,target,library) VALUES(?1,?2,?3)
@@ -227,6 +245,18 @@ impl Store {
 }
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn language_is_independent_of_theme() -> Result<()> {
+        let db = Store::init(Connection::open_in_memory()?)?;
+        assert_eq!(db.language()?, None);
+        db.set_theme("light")?;
+        for locale in ["en", "zh-CN"] {
+            db.set_language(locale)?;
+            assert_eq!(db.language()?.as_deref(), Some(locale));
+            assert_eq!(db.theme()?.as_deref(), Some("light"));
+        }
+        Ok(())
+    }
     use super::*;
     #[test]
     fn learning_persists_catalog_ids_without_key_names_values_or_history() -> Result<()> {
@@ -422,10 +452,10 @@ pub enum WriteState {
 impl WriteState {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Success => "成功",
-            Self::Failed => "失败",
-            Self::Unknown => "结果未知",
-            Self::Partial => "部分完成",
+            Self::Success => tr("成功"),
+            Self::Failed => tr("失败"),
+            Self::Unknown => tr("结果未知"),
+            Self::Partial => tr("部分完成"),
         }
     }
 }
@@ -443,7 +473,7 @@ pub struct Receipt {
 }
 impl Store {
     pub fn write_receipt(&self, p: &Profile, r: &Receipt) -> Result<()> {
-        ensure!(p.db == r.db, "记录的数据库不一致");
+        ensure!(p.db == r.db, tr("记录的数据库不一致"));
         let tx = self.0.unchecked_transaction()?;
         let target = serde_json::to_vec(&target(p))?;
         tx.execute("INSERT OR REPLACE INTO operations(profile,target,seq,at,summary) VALUES(?1,?2,?3,?4,?5)",

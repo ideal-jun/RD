@@ -1,15 +1,17 @@
 use super::*;
 use crate::inspect::{Comparison, Mode as Format, Projection, Source, visible};
+use desk_core::i18n::tr;
+use desk_core::tf;
 use std::collections::HashSet;
 
 impl Page {
     fn snapshot(&self, cx: &App, original: bool) -> Result<Source> {
-        let doc = self.doc.as_ref().context("请先打开 Key")?;
+        let doc = self.doc.as_ref().context(tr("请先打开 Key"))?;
         ensure!(
             self.appending.is_none() && self.new_key.is_none(),
-            "请先退出添加模式"
+            tr("请先退出添加模式")
         );
-        let item = doc.rows.get(self.selected).context("请选择成员")?;
+        let item = doc.rows.get(self.selected).context(tr("请选择成员"))?;
         let bytes = if let Some(raw) = &item.raw {
             raw.clone()
         } else if original {
@@ -19,23 +21,27 @@ impl Page {
         };
         ensure!(
             !doc.truncated && bytes.len() <= 512 * 1024,
-            "只支持完整且不超过 512 KiB 的值"
+            tr("只支持完整且不超过 512 KiB 的值")
         );
         let mut name = self.title(cx);
         match doc.kind.as_str() {
-            "set" => name.push_str(&format!("  /  成员 {}", self.selected + 1)),
-            "zset" => name.push_str(&format!("  /  {} 的分数", preview(&item.field, 60))),
+            "set" => name.push_str(&tf!("  /  成员 {}", "  /  Member {}", self.selected + 1)),
+            "zset" => name.push_str(&tf!(
+                "  /  {} 的分数",
+                "  /  Score for {}",
+                preview(&item.field, 60)
+            )),
             _ if !item.field.is_empty() => {
                 name.push_str(&format!("  /  {}", preview(&item.field, 60)))
             }
             _ => {}
         }
         let tag = if original {
-            "原值"
+            tr("原值")
         } else if self.dirty(cx) {
-            "草稿"
+            tr("草稿")
         } else {
-            "当前值"
+            tr("当前值")
         };
         Ok(Source {
             title: format!("{tag}  ·  {name}"),
@@ -84,20 +90,20 @@ impl Viewer {
     }
     fn copy(&mut self, part: &str, cx: &mut App) {
         let Ok(p) = &self.view else { return };
-        let text = if part == "内容" {
+        let text = if part == tr("内容") {
             p.text.clone()
         } else {
             let Some(n) = p.tree.as_ref().ok().and_then(|t| t.get(self.selected)) else {
                 return;
             };
-            if part == "路径" {
+            if part == tr("路径") {
                 n.path.clone()
             } else {
                 p.text[n.span.clone()].to_owned()
             }
         };
         cx.write_to_clipboard(ClipboardItem::new_string(text));
-        self.message = format!("已复制{part}");
+        self.message = tf!("已复制{part}", "Copied {part}");
     }
     fn tree_view(&self, cx: &mut Cx) -> Div {
         let mut body = col().flex_1().min_h_0().gap_2();
@@ -114,12 +120,17 @@ impl Viewer {
                             .prefix(glyph("search", 14., MUTED)),
                     ),
                 )
-                .child(muted(format!("{} / {} 项", self.visible.len(), tree.len())))
+                .child(muted(tf!(
+                    "{} / {} 项",
+                    "{} / {} items",
+                    self.visible.len(),
+                    tree.len()
+                )))
                 .when(!searching, |r| {
                     r.child(tool(
                         "tree-expand",
                         "chevrons-up-down",
-                        "展开全部",
+                        tr("展开全部"),
                         MUTED,
                         cx,
                         |d, _, c| {
@@ -132,7 +143,7 @@ impl Viewer {
                     .child(tool(
                         "tree-fold",
                         "chevrons-down-up",
-                        "折叠子节点",
+                        tr("折叠子节点"),
                         MUTED,
                         cx,
                         |d, _, c| {
@@ -153,7 +164,7 @@ impl Viewer {
                 }),
         );
         if self.visible.is_empty() {
-            return body.child(muted("没有匹配的路径或值").p_4());
+            return body.child(muted(tr("没有匹配的路径或值")).p_4());
         }
         let rows =
             uniform_list(
@@ -234,16 +245,28 @@ impl Viewer {
                             .truncate()
                             .text_color(palette::rgb(BLUE)),
                     )
-                    .child(btn("copy-pointer", "复制路径", false, cx, |s, _, c| {
-                        if let Some(v) = s.viewer() {
-                            v.copy("路径", c)
-                        }
-                    }))
-                    .child(btn("copy-leaf", "复制节点", false, cx, |s, _, c| {
-                        if let Some(v) = s.viewer() {
-                            v.copy("节点", c)
-                        }
-                    })),
+                    .child(btn(
+                        "copy-pointer",
+                        tr("复制路径"),
+                        false,
+                        cx,
+                        |s, _, c| {
+                            if let Some(v) = s.viewer() {
+                                v.copy(tr("路径"), c)
+                            }
+                        },
+                    ))
+                    .child(btn(
+                        "copy-leaf",
+                        tr("复制节点"),
+                        false,
+                        cx,
+                        |s, _, c| {
+                            if let Some(v) = s.viewer() {
+                                v.copy(tr("节点"), c)
+                            }
+                        },
+                    )),
             )
             .child(
                 col()
@@ -268,10 +291,10 @@ impl Viewer {
                     w.focus(&s.focus, c);
                 })
                 .child(glyph("arrow-left", 14., MUTED))
-                .child("返回")
-                .tooltip(|w, c| Tooltip::new("返回原值或草稿 · Esc").build(w, c)),
+                .child(tr("返回"))
+                .tooltip(|w, c| Tooltip::new(tr("返回原值或草稿 · Esc")).build(w, c)),
             )
-            .child(badge("只读", MUTED));
+            .child(badge(tr("只读"), MUTED));
         let mut body = col().flex_1().min_h_0().gap_2().overflow_hidden();
         match &self.view {
             Err(e) => body.child(bar).child(
@@ -290,15 +313,21 @@ impl Viewer {
                     .when(p.tree.is_ok(), |r| {
                         r.child(
                             segments()
-                                .child(segment("view-tree", "结构", self.tree, cx, |s, w, c| {
-                                    w.focus(&s.focus, c);
-                                    if let Some(v) = s.viewer() {
-                                        v.tree = true;
-                                    }
-                                }))
+                                .child(segment(
+                                    "view-tree",
+                                    tr("结构"),
+                                    self.tree,
+                                    cx,
+                                    |s, w, c| {
+                                        w.focus(&s.focus, c);
+                                        if let Some(v) = s.viewer() {
+                                            v.tree = true;
+                                        }
+                                    },
+                                ))
                                 .child(segment(
                                     "view-text",
-                                    "文本",
+                                    tr("文本"),
                                     !self.tree,
                                     cx,
                                     |s, w, c| {
@@ -313,12 +342,12 @@ impl Viewer {
                     .child(tool(
                         "copy-rendered",
                         "copy",
-                        "复制预览内容",
+                        tr("复制预览内容"),
                         MUTED,
                         cx,
                         |s, _, c| {
                             if let Some(v) = s.viewer() {
-                                v.copy("内容", c);
+                                v.copy(tr("内容"), c);
                             }
                         },
                     ));
@@ -412,7 +441,7 @@ impl DiffView {
                 .child(tool(
                     "swap",
                     "arrow-left-right",
-                    "交换左右",
+                    tr("交换左右"),
                     BLUE,
                     cx,
                     |s, _, _| {
@@ -445,9 +474,9 @@ impl DiffView {
                 );
             }
             return body
-                .child(muted(
+                .child(muted(tr(
                     "选择版本、固定快照或其他标签页的值。完整加载的文本集合也可选择整份原值。",
-                ))
+                )))
                 .child(list);
         }
         let d = &self.data;
@@ -459,7 +488,7 @@ impl DiffView {
                         segments()
                             .child(segment(
                                 "auto-diff",
-                                "智能",
+                                tr("智能"),
                                 self.structured,
                                 cx,
                                 |s, _, _| {
@@ -471,7 +500,7 @@ impl DiffView {
                             ))
                             .child(segment(
                                 "line-diff",
-                                "逐行",
+                                tr("逐行"),
                                 !self.structured,
                                 cx,
                                 |s, _, _| {
@@ -489,7 +518,7 @@ impl DiffView {
                         segments()
                             .child(segment(
                                 "differences",
-                                "仅差异",
+                                tr("仅差异"),
                                 self.changes,
                                 cx,
                                 |s, _, _| {
@@ -500,7 +529,7 @@ impl DiffView {
                             ))
                             .child(segment(
                                 "full-diff",
-                                "全部",
+                                tr("全部"),
                                 !self.changes,
                                 cx,
                                 |s, _, _| {
@@ -514,9 +543,9 @@ impl DiffView {
                         r.child(btn(
                             "copy-diff",
                             if self.copied {
-                                "已复制"
+                                tr("已复制")
                             } else {
-                                "复制差异"
+                                tr("复制差异")
                             },
                             false,
                             cx,
@@ -538,11 +567,11 @@ impl DiffView {
         if d.visible.is_empty() {
             let [a, b] = self.sides;
             let msg = if d.summary.is_empty() {
-                "无法完成对比"
+                tr("无法完成对比")
             } else if self.sources[a].bytes == self.sources[b].bytes {
-                "两侧内容完全一致"
+                tr("两侧内容完全一致")
             } else {
-                "各路径的值一致，可切换到逐行查看原文差异"
+                tr("各路径的值一致，可切换到逐行查看原文差异")
             };
             return body.child(
                 col()
@@ -552,9 +581,9 @@ impl DiffView {
                     .gap_3()
                     .child(glyph("git-compare", 24., BLUE))
                     .child(label(msg))
-                    .child(muted(
+                    .child(muted(tr(
                         "点击上方 A / B 选择不同版本，或打开更多 Key 后再对比。",
-                    )),
+                    ))),
             );
         }
         let rows = uniform_list(
@@ -646,7 +675,7 @@ impl DiffView {
                             .child(tool(
                                 name,
                                 "copy",
-                                "复制该值",
+                                tr("复制该值"),
                                 BLUE,
                                 cx,
                                 move |_, _, c| {
@@ -667,7 +696,7 @@ impl DiffView {
                             ),
                     );
             } else {
-                panel = panel.child(muted("此侧不存在"));
+                panel = panel.child(muted(tr("此侧不存在")));
             }
             detail = detail.child(panel);
         }
@@ -687,7 +716,7 @@ impl Desk {
             Ok(src) => src,
             Err(e) => return self.fail(e.to_string()),
         };
-        let query = input("", "搜索 JSON 路径或值", false, w, cx);
+        let query = input("", tr("搜索 JSON 路径或值"), false, w, cx);
         cx.subscribe(&query, |s, field, e: &InputEvent, c| {
             if matches!(e, InputEvent::Change)
                 && let Some(v) = s.viewer()
@@ -721,9 +750,9 @@ impl Desk {
     pub(crate) fn pin_value(&mut self, cx: &App) {
         match self.page.snapshot(cx, false) {
             Ok(mut src) => {
-                src.title = format!("已固定  ·  {}", src.title);
+                src.title = tf!("已固定  ·  {}", "Pinned  ·  {}", src.title);
                 self.pinned = Some(src);
-                self.note("已固定当前值，可从其他值的更多菜单发起对比");
+                self.note(tr("已固定当前值，可从其他值的更多菜单发起对比"));
             }
             Err(e) => self.fail(e.to_string()),
         }
@@ -736,7 +765,7 @@ impl Desk {
         w.focus(&self.focus, cx);
 
         let Ok(original) = self.page.snapshot(cx, true) else {
-            return self.fail("原值太大，无法完整对比");
+            return self.fail(tr("原值太大，无法完整对比"));
         };
         let changed = current.bytes != original.bytes;
         let mut sources = vec![current, original];
@@ -744,7 +773,11 @@ impl Desk {
             && latest.len() <= 512 * 1024
         {
             sources.push(Source {
-                title: format!("冲突时返回  ·  {}", self.page.title(cx)),
+                title: tf!(
+                    "冲突时返回  ·  {}",
+                    "At conflict  ·  {}",
+                    self.page.title(cx)
+                ),
                 bytes: latest.as_bytes().into(),
             });
         }
@@ -784,8 +817,9 @@ impl Desk {
                 whole = None;
             }
             sources.push(Source {
-                title: format!(
+                title: tf!(
                     "整份原值 · {}  /  {}  ·  {} 项",
+                    "Full original · {}  /  {}  ·  {} items",
                     p.title(cx),
                     doc.kind.to_uppercase(),
                     doc.rows.len()
@@ -807,7 +841,7 @@ impl Desk {
         self.inspector = Some(v);
     }
     pub(super) fn inspector_view(&self, inspect: &Inspector, cx: &mut Cx) -> Div {
-        let (icon, title, body) = ("git-compare", "数据对比", inspect.render(cx));
+        let (icon, title, body) = ("git-compare", tr("数据对比"), inspect.render(cx));
         let pinned = self.pinned.is_some();
         col()
             .absolute()
@@ -845,15 +879,21 @@ impl Desk {
                             })
                             .child(spacer())
                             .when(pinned, |r| {
-                                r.child(btn("clear-pin", "取消固定", false, cx, |d, w, c| {
-                                    d.pinned = None;
-                                    d.compare_value(w, c);
-                                }))
+                                r.child(btn(
+                                    "clear-pin",
+                                    tr("取消固定"),
+                                    false,
+                                    cx,
+                                    |d, w, c| {
+                                        d.pinned = None;
+                                        d.compare_value(w, c);
+                                    },
+                                ))
                             })
                             .child(tool(
                                 "close-inspect",
                                 "x",
-                                "关闭 Esc",
+                                tr("关闭 Esc"),
                                 MUTED,
                                 cx,
                                 |d, w, c| {

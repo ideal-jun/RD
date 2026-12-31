@@ -1,5 +1,7 @@
 //! Small, deterministic Redis subset. No sockets, scripts or disk-backed data.
 //! Expiry times are absolute on the clock supplied by the current practice room.
+use desk_core::i18n::tr;
+use desk_core::tf;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
@@ -83,19 +85,19 @@ fn error(text: &str, why: &'static str) -> Failure {
 fn syntax() -> Failure {
     error(
         "syntax error",
-        "检查参数顺序和选项，输入 help 加命令名查看本地支持的语法。",
+        tr("检查参数顺序和选项，输入 help 加命令名查看本地支持的语法。"),
     )
 }
 fn wrong_type() -> Failure {
     Failure(
         "(error) WRONGTYPE Operation against a key holding the wrong kind of value".into(),
-        "键里存放的数据类型不匹配。先用 TYPE 查看类型。",
+        tr("键里存放的数据类型不匹配。先用 TYPE 查看类型。"),
     )
 }
 fn integer_error() -> Failure {
     error(
         "value is not an integer or out of range",
-        "请输入范围内的十进制整数，不能有多余的前导零。",
+        tr("请输入范围内的十进制整数，不能有多余的前导零。"),
     )
 }
 fn int(s: &str) -> Result<i64> {
@@ -145,7 +147,7 @@ fn score(text: &str) -> Result<f64> {
     let bad = || {
         error(
             "value is not a valid float",
-            "分数要写在成员之前。本地练习支持有限的浮点数。",
+            tr("分数要写在成员之前。本地练习支持有限的浮点数。"),
         )
     };
     let value = text.parse::<f64>().map_err(|_| bad())?;
@@ -163,8 +165,11 @@ fn score(text: &str) -> Result<f64> {
 }
 fn get(value: Option<&String>) -> (Reply, String) {
     match value {
-        Some(v) => (Bulk(v.clone()), "返回的是字符串，外层引号不属于值。".into()),
-        None => (Nil, "键或字段不存在，也可能已经过期。".into()),
+        Some(v) => (
+            Bulk(v.clone()),
+            tr("返回的是字符串，外层引号不属于值。").into(),
+        ),
+        None => (Nil, tr("键或字段不存在，也可能已经过期。").into()),
     }
 }
 
@@ -181,8 +186,8 @@ impl Database {
     fn put(&mut self, key: &str, value: Value, until: Option<i64>) -> Result<()> {
         if (!self.keys.contains_key(key) && self.keys.len() >= 64) || value.len() > 128 {
             return Err(Failure(
-                "# 练习容量已满，每个环境最多 64 个键，每个集合最多 128 项。".into(),
-                "用 DEL 移除不需要的键，或用 :reset 重新开始。",
+                tr("# 练习容量已满，每个环境最多 64 个键，每个集合最多 128 项。").into(),
+                tr("用 DEL 移除不需要的键，或用 :reset 重新开始。"),
             ));
         }
         self.keys.insert(key.into(), Entry { value, until });
@@ -208,7 +213,7 @@ impl Database {
                         Some(at.filter(|&at| at > self.now).ok_or_else(|| {
                             error(
                                 "invalid expire time in 'set' command",
-                                "过期时间必须为正整数，EX 使用秒，PX 使用毫秒。",
+                                tr("过期时间必须为正整数，EX 使用秒，PX 使用毫秒。"),
                             )
                         })?)
                     }
@@ -220,19 +225,19 @@ impl Database {
             return Ok((
                 Nil,
                 if old.is_some() {
-                    "键已存在，NX 条件不成立。原值和过期时间均未改变。"
+                    tr("键已存在，NX 条件不成立。原值和过期时间均未改变。")
                 } else {
-                    "键不存在，XX 要求键已经存在。"
+                    tr("键不存在，XX 要求键已经存在。")
                 }
                 .into(),
             ));
         }
         let why = if old.is_none() {
-            "已创建新键。"
+            tr("已创建新键。")
         } else if prev.is_some() && until.is_none() {
-            "写入成功，普通 SET 清除了原有效期。"
+            tr("写入成功，普通 SET 清除了原有效期。")
         } else {
-            "原值已被覆盖。"
+            tr("原值已被覆盖。")
         };
         self.put(key, Value::Text(value.into()), until)?;
         Ok((
@@ -240,7 +245,7 @@ impl Database {
             format!(
                 "{why}{}",
                 if let Some(t) = until {
-                    format!(" 剩余有效期 {} 毫秒。", t - self.now)
+                    tf!(" 剩余有效期 {} 毫秒。", " {} ms remaining.", t - self.now)
                 } else {
                     String::new()
                 }
@@ -267,7 +272,7 @@ impl Database {
             return Err(syntax());
         }
         let Some(entry) = self.keys.get_mut(key) else {
-            return Ok((Integer(0), "目标键不存在。".into()));
+            return Ok((Integer(0), tr("目标键不存在。").into()));
         };
         let prev = entry.until;
         if (nx && prev.is_some())
@@ -275,14 +280,20 @@ impl Database {
             || (gt && prev.is_none_or(|t| when <= t))
             || (lt && prev.is_some_and(|t| when >= t))
         {
-            return Ok((Integer(0), "条件不满足，原有效期不变。".into()));
+            return Ok((Integer(0), tr("条件不满足，原有效期不变。").into()));
         }
         if delay <= 0 {
             self.keys.remove(key);
-            return Ok((Integer(1), "非正秒数会立即删除键。".into()));
+            return Ok((Integer(1), tr("非正秒数会立即删除键。").into()));
         }
         entry.until = Some(when);
-        Ok((Integer(1), format!("已将有效期更新为 {seconds} 秒。")))
+        Ok((
+            Integer(1),
+            tf!(
+                "已将有效期更新为 {seconds} 秒。",
+                "Expiry set to {seconds} s."
+            ),
+        ))
     }
     pub fn run(&mut self, cmd: &str, args: &[String]) -> Result<(Reply, String)> {
         let arity = || {
@@ -291,30 +302,30 @@ impl Database {
                     "wrong number of arguments for '{}' command",
                     cmd.to_ascii_lowercase()
                 ),
-                "参数数量不对。输入 help 加命令名查看用法。",
+                tr("参数数量不对。输入 help 加命令名查看用法。"),
             )
         };
         match (cmd, args) {
             ("PING", []) => {
                 return Ok((
                     Simple("PONG"),
-                    "这是本地模拟响应，不会探测真实服务器。".into(),
+                    tr("这是本地模拟响应，不会探测真实服务器。").into(),
                 ));
             }
-            ("PING", [v]) => return Ok((Bulk(v.clone()), "PING 带参数时回显字符串。".into())),
+            ("PING", [v]) => return Ok((Bulk(v.clone()), tr("PING 带参数时回显字符串。").into())),
             (_, []) => return Err(arity()),
             ("DEL", _) => {
                 let n = args
                     .iter()
                     .filter(|k| self.keys.remove(*k).is_some())
                     .count();
-                return Ok((Integer(n as i64), "只有实际删除的键才会被计数。".into()));
+                return Ok((Integer(n as i64), tr("只有实际删除的键才会被计数。").into()));
             }
             ("EXISTS", _) => {
                 let n = args.iter().filter(|k| self.keys.contains_key(*k)).count();
                 return Ok((
                     Integer(n as i64),
-                    "每个参数单独计数，重复键可能多次计入。".into(),
+                    tr("每个参数单独计数，重复键可能多次计入。").into(),
                 ));
             }
             _ => {}
@@ -327,28 +338,28 @@ impl Database {
         Ok(match (cmd, &args[1..]) {
             ("TYPE", []) => (
                 Simple(value.map_or("none", Value::kind)),
-                "返回当前数据类型，none 表示键不存在。".into(),
+                tr("返回当前数据类型，none 表示键不存在。").into(),
             ),
             ("KEYS", []) => {
                 if key.contains(['[', ']', '\\']) {
                     return Err(Failure(
-                        "# 本地模拟仅支持 * 和 ? 通配符。".into(),
-                        "使用 * 匹配任意长度，? 匹配单个字节。",
+                        tr("# 本地模拟仅支持 * 和 ? 通配符。").into(),
+                        tr("使用 * 匹配任意长度，? 匹配单个字节。"),
                     ));
                 }
                 (
                     Array(self.keys.keys().filter(|k| glob(key, k)).cloned().collect()),
-                    "仅列出当前练习中匹配的键。".into(),
+                    tr("仅列出当前练习中匹配的键。").into(),
                 )
             }
             ("SET", [v, opts @ ..]) => return self.set(key, v, opts),
             ("EXPIRE", [seconds, opts @ ..]) => return self.expire(key, seconds, opts),
             ("TTL", []) => match (old, until) {
-                (None, _) => (Integer(-2), "键不存在或已过期。".into()),
-                (_, None) => (Integer(-1), "键存在，没有设置过期时间。".into()),
+                (None, _) => (Integer(-2), tr("键不存在或已过期。").into()),
+                (_, None) => (Integer(-1), tr("键存在，没有设置过期时间。").into()),
                 (_, Some(t)) => (
                     Integer((t - self.now).saturating_add(500) / 1000),
-                    "剩余时间按秒显示。用 :time 60 快进 60 秒。".into(),
+                    tr("剩余时间按秒显示。用 :time 60 快进 60 秒。").into(),
                 ),
             },
             ("GET", []) => match value {
@@ -365,11 +376,17 @@ impl Database {
                 let next = n.checked_add(1).ok_or_else(|| {
                     error(
                         "increment or decrement would overflow",
-                        "加一后的数值超出 64 位有符号整数范围。原值不变。",
+                        tr("加一后的数值超出 64 位有符号整数范围。原值不变。"),
                     )
                 })?;
                 self.put(key, Text(next.to_string()), until)?;
-                (Integer(next), format!("计数从 {n} 变为 {next}，返回整数。"))
+                (
+                    Integer(next),
+                    tf!(
+                        "计数从 {n} 变为 {next}，返回整数。",
+                        "Counter changed from {n} to {next}. Integer reply."
+                    ),
+                )
             }
             ("HSET", pairs) if !pairs.is_empty() && pairs.len().is_multiple_of(2) => {
                 let mut m = match value {
@@ -385,7 +402,7 @@ impl Database {
                 self.put(key, Hash(m), until)?;
                 (
                     Integer(added as i64),
-                    "只计算新增的字段。已有字段即使更新也不会计入。".into(),
+                    tr("只计算新增的字段。已有字段即使更新也不会计入。").into(),
                 )
             }
             ("HGET", [field]) => match value {
@@ -399,7 +416,7 @@ impl Database {
                     None => vec![],
                     _ => return Err(wrong_type()),
                 };
-                (Array(items), "奇数项为字段名，偶数项为字段值。".into())
+                (Array(items), tr("奇数项为字段名，偶数项为字段值。").into())
             }
             ("LPUSH", items) if !items.is_empty() => {
                 let mut list: Vec<_> = items.iter().rev().cloned().collect();
@@ -412,7 +429,7 @@ impl Database {
                 self.put(key, List(list), until)?;
                 (
                     Integer(len as i64),
-                    "返回列表总长度，最后传入的元素在最左侧。".into(),
+                    tr("返回列表总长度，最后传入的元素在最左侧。").into(),
                 )
             }
             ("LRANGE", [start, stop]) => {
@@ -423,7 +440,7 @@ impl Database {
                 };
                 (
                     Array(list[range(list.len(), start, stop)?].to_vec()),
-                    "下标从 0 开始，包含两端，负数从尾部计算。".into(),
+                    tr("下标从 0 开始，包含两端，负数从尾部计算。").into(),
                 )
             }
             ("SADD", items) if !items.is_empty() => {
@@ -438,8 +455,9 @@ impl Database {
                 self.put(key, Set(set), until)?;
                 (
                     Integer(added as i64),
-                    format!(
+                    tf!(
                         "新增 {added} 个成员，忽略了 {} 个重复项。",
+                        "Added {added} members. Ignored {} duplicates.",
                         items.len() - added
                     ),
                 )
@@ -450,7 +468,7 @@ impl Database {
                     None => vec![],
                     _ => return Err(wrong_type()),
                 };
-                (Array(items), "集合只保证成员唯一，不保证顺序。".into())
+                (Array(items), tr("集合只保证成员唯一，不保证顺序。").into())
             }
             ("ZADD", pairs) if !pairs.is_empty() && pairs.len().is_multiple_of(2) => {
                 let mut m = match value {
@@ -459,14 +477,15 @@ impl Database {
                     _ => return Err(wrong_type()),
                 };
                 let size = m.len();
-                let mut why = "默认只计算新增成员，更新已有成员的分数不计入。".to_string();
+                let mut why = tr("默认只计算新增成员，更新已有成员的分数不计入。").to_string();
                 for pair in pairs.as_chunks::<2>().0 {
                     let n = score(&pair[0])?;
                     if let Some(old) = m.insert(pair[1].clone(), n)
                         && pairs.len() == 2
                     {
-                        why = format!(
+                        why = tf!(
                             "{} 已经在榜上。分数从 {old} 改为 {n}，新增成员数为 0。",
+                            "{} already ranked. Score changed from {old} to {n}. No new member.",
                             pair[1]
                         );
                     }
@@ -481,7 +500,7 @@ impl Database {
                     None => 0,
                     _ => return Err(wrong_type()),
                 };
-                (Integer(size as i64), "只统计不同的成员。".into())
+                (Integer(size as i64), tr("只统计不同的成员。").into())
             }
             ("ZSCORE", [member]) => match value {
                 Some(ZSet(v)) => get(v.get(member).map(f64::to_string).as_ref()),
@@ -514,18 +533,21 @@ impl Database {
                     }
                 }
                 let order = if rev {
-                    "REV 让高分排在前面。"
+                    tr("REV 让高分排在前面。")
                 } else {
-                    "默认从低分排到高分。"
+                    tr("默认从低分排到高分。")
                 };
                 let extra = if scores {
-                    "WITHSCORES 让每个成员后面跟着分数。"
+                    tr("WITHSCORES 让每个成员后面跟着分数。")
                 } else {
                     ""
                 };
                 (
                     Array(result),
-                    format!("{order}下标 {start} 到 {stop} 包含两端。{extra}"),
+                    tf!(
+                        "{order}下标 {start} 到 {stop} 包含两端。{extra}",
+                        "{order} Inclusive range {start} to {stop}. {extra}"
+                    ),
                 )
             }
             _ => return Err(arity()),

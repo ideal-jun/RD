@@ -2,6 +2,8 @@
 use super::views::*;
 use super::*;
 use crate::rows::Rows;
+use desk_core::i18n::tr;
+use desk_core::tf;
 
 pub(super) struct NewKey {
     kind: &'static str,
@@ -24,14 +26,14 @@ const PRESETS: [(&str, &str); 4] = [
 
 fn directory_hint(key: &str) -> String {
     if key.is_empty() {
-        return "用冒号分隔目录".into();
+        return tr("用冒号分隔目录").into();
     }
     let Some((parent, _)) = key.rsplit_once(':') else {
-        return "根目录".into();
+        return tr("根目录").into();
     };
     parent
         .split(':')
-        .map(|s| if s.is_empty() { "(空段)" } else { s })
+        .map(|s| if s.is_empty() { tr("(空段)") } else { s })
         .collect::<Vec<_>>()
         .join(" / ")
 }
@@ -40,10 +42,10 @@ pub(super) fn parse_ttl(text: &str) -> Result<Option<u64>> {
     if text.is_empty() {
         return Ok(None);
     }
-    let seconds = text.parse::<u64>().context("过期时间须为正整数秒")?;
+    let seconds = text.parse::<u64>().context(tr("过期时间须为正整数秒"))?;
     ensure!(
         (1..=i32::MAX as u64).contains(&seconds),
-        "秒数须在 1 到 2147483647 之间"
+        tr("秒数须在 1 到 2147483647 之间")
     );
     Ok(Some(seconds))
 }
@@ -78,9 +80,9 @@ impl NewKey {
             kind,
             rebuilding: previous.is_some(),
             initial_prefix: String::new(),
-            name: input(&name, "例如 order:1046", false, w, cx),
+            name: input(&name, tr("例如 order:1046"), false, w, cx),
             original_bytes,
-            ttl: input("", "自定义", false, w, cx),
+            ttl: input("", tr("自定义"), false, w, cx),
             tables: HashMap::new(),
             value: value_editor(w, cx),
             json_mode: false,
@@ -131,9 +133,9 @@ impl NewKey {
             return;
         }
         let hint = if kind == "json" {
-            r#"例如 {"id": 1046, "status": "new"}"#
+            tr("例如 {\"id\": 1046, \"status\": \"new\"}")
         } else {
-            "输入内容，可留空"
+            tr("输入内容，可留空")
         };
         self.value.update(cx, |e, c| e.set_placeholder(hint, w, c));
         self.highlight(kind == "json", cx);
@@ -171,7 +173,7 @@ impl NewKey {
 
     pub fn change(&self, cx: &App) -> Result<Change> {
         let key = val(&self.name, cx);
-        ensure!(!key.is_empty(), "请输入 Key 名称");
+        ensure!(!key.is_empty(), tr("请输入 Key 名称"));
         let (action, text) = if let Some(table) = self.tables.get(self.kind) {
             (Edit::CreateRows(table.checked(cx)?), String::new())
         } else {
@@ -208,7 +210,7 @@ impl NewKey {
     fn types(&self, compact: bool, cx: &mut Cx) -> Div {
         let bar = segments().w_full();
         group(
-            "数据类型",
+            tr("数据类型"),
             bar.children(TYPES.map(|kind| {
                 let (title, icon) = match kind {
                     "hash" => ("Hash", "hash"),
@@ -253,7 +255,7 @@ impl NewKey {
     fn expiration(&self, readonly: bool, cx: &mut Cx) -> Div {
         let ttl = val(&self.ttl, cx);
         let presets = segments().children(PRESETS.map(|(title, seconds)| {
-            segment(title, title, seconds == ttl, cx, move |d, w, c| {
+            segment(title, tr(title), seconds == ttl, cx, move |d, w, c| {
                 if let Some(form) = &d.page.new_key {
                     set(&form.ttl, seconds, w, c);
                 }
@@ -262,7 +264,7 @@ impl NewKey {
             .px(px(11.))
         }));
         group(
-            "过期时间 (TTL)",
+            tr("过期时间 (TTL)"),
             row().gap_3().child(presets).child(
                 div().flex_1().min_w_0().child(
                     Input::new(&self.ttl)
@@ -270,7 +272,7 @@ impl NewKey {
                         .min_h(px(35.))
                         .text_size(px(13.))
                         .prefix(glyph("timer", 14., MUTED))
-                        .suffix(muted("秒")),
+                        .suffix(muted(tr("秒"))),
                 ),
             ),
         )
@@ -281,9 +283,9 @@ impl NewKey {
             return table.view(readonly, cx);
         }
         let name = if self.kind == "json" {
-            "JSON 文档"
+            tr("JSON 文档")
         } else {
-            "值"
+            tr("值")
         };
         let mut bar = row()
             .h(px(43.))
@@ -297,8 +299,8 @@ impl NewKey {
             .child(muted(format!("{} B", self.value.read(cx).text().len())).text_size(px(11.)))
             .child(spacer());
         if self.kind == "string" {
-            bar = bar.child(segments().children([("原文", false), ("JSON", true)].map(
-                |(title, json)| {
+            bar = bar.child(
+                segments().children([(tr("原文"), false), ("JSON", true)].map(|(title, json)| {
                     segment(title, title, self.json_mode == json, cx, move |d, _, c| {
                         if let Some(form) = &mut d.page.new_key {
                             form.highlight(json, c);
@@ -306,8 +308,8 @@ impl NewKey {
                     })
                     .h(px(22.))
                     .px_2()
-                },
-            )));
+                })),
+            );
         }
         if self.kind == "json" && self.value.read(cx).text().len() == 0 {
             let example = "{\n  \"id\": 1046,\n  \"status\": \"new\"\n}";
@@ -326,13 +328,13 @@ impl NewKey {
                 .h(px(24.))
                 .rounded_md()
                 .hover(|r| r.bg(palette::rgb(HOVER)))
-                .child(muted("填入示例").text_color(palette::rgb(BLUE))),
+                .child(muted(tr("填入示例")).text_color(palette::rgb(BLUE))),
             );
         }
         bar = bar.child(tool(
             "format-new",
             "braces",
-            "格式化 JSON",
+            tr("格式化 JSON"),
             MUTED,
             cx,
             |d, w, c| {
@@ -345,16 +347,16 @@ impl NewKey {
                         form.highlight(true, c);
                         form.value
                             .update(c, |e, c| e.replace_all(json.pretty, w, c));
-                        d.note("草稿已格式化");
+                        d.note(tr("草稿已格式化"));
                     }
-                    Err(e) => d.fail(format!("无法格式化 · {e}")),
+                    Err(e) => d.fail(tf!("无法格式化 · {e}", "Cannot format · {e}")),
                 }
             },
         ));
         bar = bar.child(tool(
             "copy-new",
             "copy",
-            "复制当前内容",
+            tr("复制当前内容"),
             MUTED,
             cx,
             |d, _, c| {
@@ -362,7 +364,7 @@ impl NewKey {
                     c.write_to_clipboard(ClipboardItem::new_string(
                         form.value.read(c).value().to_string(),
                     ));
-                    d.note("已复制当前内容");
+                    d.note(tr("已复制当前内容"));
                 }
             },
         ));
@@ -410,9 +412,9 @@ impl NewKey {
             )
             .child(
                 heading(if self.rebuilding {
-                    "从草稿重建 Key"
+                    tr("从草稿重建 Key")
                 } else {
-                    "新建 Key"
+                    tr("新建 Key")
                 })
                 .text_size(px(17.))
                 .flex_shrink_0(),
@@ -425,7 +427,7 @@ impl NewKey {
                     .child(glyph("folder", 14., MUTED))
                     .child(
                         muted(if self.original_bytes.is_some() {
-                            "按原始字节重建".to_string()
+                            tr("按原始字节重建").to_string()
                         } else {
                             directory_hint(&name)
                         })
@@ -444,9 +446,9 @@ impl NewKey {
             .gap(px(15.))
             .child(group(
                 if self.original_bytes.is_some() {
-                    "原始 Key 名称（只读）"
+                    tr("原始 Key 名称（只读）")
                 } else {
-                    "Key 名称"
+                    tr("Key 名称")
                 },
                 Input::new(&self.name)
                     .prefix(glyph("key-round", 15., MUTED))
@@ -463,22 +465,22 @@ impl NewKey {
         let problem = self.problem(cx);
         let ready = named && !pending && !desk.locked && desk.active.is_some() && problem.is_none();
         let (icon, tint, hint) = if desk.locked {
-            ("lock", AMBER, "解锁后可创建".into())
+            ("lock", AMBER, tr("解锁后可创建").into())
         } else if !named && self.dirty(cx) {
-            ("circle-alert", AMBER, "请填写 Key 名称".into())
+            ("circle-alert", AMBER, tr("请填写 Key 名称").into())
         } else if let Some(issue) = problem.filter(|_| named) {
             ("circle-alert", AMBER, issue)
         } else if self.rebuilding {
-            ("circle-alert", AMBER, "仅重建当前草稿中的内容".into())
+            ("circle-alert", AMBER, tr("仅重建当前草稿中的内容").into())
         } else {
-            ("shield-check", MUTED, "不会覆盖已有 Key".into())
+            ("shield-check", MUTED, tr("不会覆盖已有 Key").into())
         };
         let button = if ready {
             btn("create-key", "", true, cx, |d, _, c| {
                 d.submit(Edit::Create, c)
             })
             .child(glyph("plus", 14., 0xffffff))
-            .child("创建 Key")
+            .child(tr("创建 Key"))
             .h(px(33.))
             .into_any_element()
         } else {
@@ -491,9 +493,9 @@ impl NewKey {
                 .flex_shrink_0()
                 .child(glyph("plus", 14., MUTED))
                 .child(muted(if pending {
-                    "创建中…"
+                    tr("创建中…")
                 } else {
-                    "创建 Key"
+                    tr("创建 Key")
                 }))
                 .into_any_element()
         };
@@ -512,7 +514,7 @@ impl NewKey {
                     .flex_1(),
             )
             .child(
-                btn("cancel-create", "取消", false, cx, |d, w, c| {
+                btn("cancel-create", tr("取消"), false, cx, |d, w, c| {
                     d.intent(Intent::CancelCreate, w, c)
                 })
                 .h(px(33.)),

@@ -1,6 +1,8 @@
 //! Receipts are scoped to the worker and selected database. Automatic reconnects
 //! keep the in-memory evidence. Explicit disconnects destroy the entire journal.
 use super::*;
+use desk_core::i18n::tr;
+use desk_core::tf;
 use desk_redis_client::{
     Action, Outcome, Settlement, Snapshot, Verification, WriteTrace, uncertain,
 };
@@ -55,11 +57,11 @@ pub(super) struct Journal {
 }
 fn key_name(key: &[u8]) -> String {
     if key.is_empty() {
-        return "(空 Key)".into();
+        return tr("(空 Key)").into();
     }
     let s = match std::str::from_utf8(key) {
         Ok(s) if !s.chars().any(char::is_control) => s,
-        _ => return format!("二进制 Key · {} B", key.len()),
+        _ => return tf!("二进制 Key · {} B", "Binary key · {} B", key.len()),
     };
     let mut short = s.chars().take(160).collect::<String>();
     if short.len() != s.len() {
@@ -73,74 +75,80 @@ fn describe(r: &Request) -> Option<(&'static str, String)> {
         R::Save(m, _) => {
             let mut scope = key_name(&m.key);
             let op = match &m.action {
-                Action::Create | Action::CreateRows(_) => "新建 Key",
-                Action::Delete => "删除 Key",
-                Action::Update => "编辑值",
-                Action::Remove => "删除成员",
-                Action::Rename(_) => "成员改名",
+                Action::Create | Action::CreateRows(_) => tr("新建 Key"),
+                Action::Delete => tr("删除 Key"),
+                Action::Update => tr("编辑值"),
+                Action::Remove => tr("删除成员"),
+                Action::Rename(_) => tr("成员改名"),
                 Action::RenameKey(to) => {
                     scope += &format!(" → {}", key_name(to.as_bytes()));
-                    "重命名 Key"
+                    tr("重命名 Key")
                 }
                 Action::CloneKey(to) => {
                     scope += &format!(" → {}", key_name(to.as_bytes()));
-                    "复制 Key"
+                    tr("复制 Key")
                 }
                 Action::CopyToDb(to, db) => {
                     scope += &format!(" → DB {db} / {}", key_name(to));
-                    "跨库复制"
+                    tr("跨库复制")
                 }
-                Action::Expire(_) => "修改 TTL",
+                Action::Expire(_) => tr("修改 TTL"),
                 Action::PatchHash(rows) => {
-                    scope += &format!(" · {} 个字段", rows.len());
-                    "保存表格"
+                    scope += &tf!(" · {} 个字段", " · {} fields", rows.len());
+                    tr("保存表格")
                 }
-                Action::Append => "添加成员",
+                Action::Append => tr("添加成员"),
                 Action::AppendRows(rows, _) => {
-                    scope += &format!(" · {} 项", rows.len());
-                    "批量添加"
+                    scope += &tf!(" · {} 项", " · {} items", rows.len());
+                    tr("批量添加")
                 }
-                Action::GroupAdd => "创建消费组",
-                Action::GroupDelete => "删除消费组",
+                Action::GroupAdd => tr("创建消费组"),
+                Action::GroupDelete => tr("删除消费组"),
             };
             (op, scope)
         }
         R::Bulk(op, _, _) => {
             let name = match op {
                 Operation::Export(..) => return None,
-                Operation::Ttl(..) => "批量 TTL",
-                Operation::Import(..) => "批量导入",
-                Operation::Delete(..) => "批量删除",
-                Operation::CopyToDb(..) => "批量复制",
+                Operation::Ttl(..) => tr("批量 TTL"),
+                Operation::Import(..) => tr("批量导入"),
+                Operation::Delete(..) => tr("批量删除"),
+                Operation::CopyToDb(..) => tr("批量复制"),
             };
-            let mut scope = format!("{} 个 Key", op.count());
+            let mut scope = tf!("{} 个 Key", "{} keys", op.count());
             if let Operation::CopyToDb(_, db) = op {
                 scope += &format!(" → DB {db}");
             }
             (name, scope)
         }
         R::Copy(plan, ..) => (
-            "跨实例复制",
-            format!(
+            tr("跨实例复制"),
+            tf!(
                 "{} 个 Key → {} / DB {}",
+                "{} keys → {} / DB {}",
                 plan.items().len(),
                 plan.target().name,
                 plan.target().db
             ),
         ),
-        R::Publish(..) => ("发布消息", "1 个频道".into()),
+        R::Publish(..) => (tr("发布消息"), tr("1 个频道").into()),
         R::Settle(m, _) => (
             if matches!(m.action, Settlement::Ack) {
-                "确认消息"
+                tr("确认消息")
             } else {
-                "重新分配"
+                tr("重新分配")
             },
-            format!("{} · {} 条", key_name(&m.key), m.entries.len()),
+            tf!(
+                "{} · {} 条",
+                "{} · {} entries",
+                key_name(&m.key),
+                m.entries.len()
+            ),
         ),
-        R::CloseClient(p, _) => ("断开客户端", format!("客户端 #{}", p.id)),
-        R::Script(s, _) if s.risk() != Risk::Read => ("控制台", s.audit_scope()),
+        R::CloseClient(p, _) => (tr("断开客户端"), tf!("客户端 #{}", "Client #{}", p.id)),
+        R::Script(s, _) if s.risk() != Risk::Read => (tr("控制台"), s.audit_scope()),
         R::Command(line, _) if command_risk(line).ok()? != Risk::Read => {
-            ("控制台", script::safe_verb(&parse(line).ok()?))
+            (tr("控制台"), script::safe_verb(&parse(line).ok()?))
         }
         _ => return None,
     })
@@ -157,7 +165,7 @@ fn result_of(result: &Result<Event>, total: Option<usize>) -> (State, String) {
     let status = match result {
         Err(e) => error_state(e),
         Ok(Event::Saved(Saved::Done | Saved::Emptied | Saved::Ttl(_) | Saved::Added(_))) => Success,
-        Ok(Event::Saved(_)) => return (Failed, "数据冲突或目标不存在，未写入".into()),
+        Ok(Event::Saved(_)) => return (Failed, tr("数据冲突或目标不存在，未写入").into()),
         Ok(Event::Lost(_)) => Failed,
         Ok(Event::Ran(r)) => {
             let s = if r.uncertain {
@@ -169,7 +177,15 @@ fn result_of(result: &Result<Event>, total: Option<usize>) -> (State, String) {
             } else {
                 Failed
             };
-            return (s, format!("已完成 {} / {} 条命令", r.completed, r.total));
+            return (
+                s,
+                tf!(
+                    "已完成 {} / {} 条命令",
+                    "Completed {} / {} commands",
+                    r.completed,
+                    r.total
+                ),
+            );
         }
         Ok(Event::Finished(r)) => {
             let done = r
@@ -187,8 +203,9 @@ fn result_of(result: &Result<Event>, total: Option<usize>) -> (State, String) {
                 } else {
                     Partial
                 },
-                format!(
+                tf!(
                     "成功 {done} / {}，跳过或失败 {}，未执行 {}",
+                    "{done} / {} succeeded, {} skipped or failed, {} pending",
                     r.total,
                     r.items.len() - done,
                     r.total - r.items.len()
@@ -201,11 +218,16 @@ fn result_of(result: &Result<Event>, total: Option<usize>) -> (State, String) {
             | Event::ClientClosed(Err(e))
             | Event::Restored(Err(e)),
         ) => error_state(e),
-        Ok(Event::Published(Ok(n))) => return (Success, format!("Redis 返回 {n} 个接收者")),
+        Ok(Event::Published(Ok(n))) => {
+            return (
+                Success,
+                tf!("Redis 返回 {n} 个接收者", "Redis reported {n} recipients"),
+            );
+        }
         Ok(Event::Settled(Ok(n))) => {
             return (
                 if Some(*n) == total { Success } else { Partial },
-                format!("已处理 {n} 条"),
+                tf!("已处理 {n} 条", "Processed {n}"),
             );
         }
         _ => Success,
@@ -213,10 +235,10 @@ fn result_of(result: &Result<Event>, total: Option<usize>) -> (State, String) {
     (
         status,
         match status {
-            Success => "Redis 已返回成功",
-            Failed => "请求失败或被保护规则拦截",
-            Unknown => "未获完整回执，请先核对，切勿直接重试",
-            Partial => "部分操作完成",
+            Success => tr("Redis 已返回成功"),
+            Failed => tr("请求失败或被保护规则拦截"),
+            Unknown => tr("未获完整回执，请先核对，切勿直接重试"),
+            Partial => tr("部分操作完成"),
         }
         .into(),
     )
@@ -258,7 +280,7 @@ impl Journal {
             operation: operation.into(),
             scope,
             state: State::Unknown,
-            outcome: "尚未取得回执，请先核对".into(),
+            outcome: tr("尚未取得回执，请先核对").into(),
         };
         self.persist(p, &r);
         r
@@ -274,7 +296,7 @@ impl Journal {
         self.persist(p, &receipt);
         if receipt.state == State::Failed || (receipt.state == State::Unknown && !trace.submitted) {
             trace.snapshot = None;
-            trace.reason = "没有可核对的写入快照";
+            trace.reason = tr("没有可核对的写入快照");
         }
         self.recent.push_front(Record {
             receipt,
@@ -289,9 +311,9 @@ impl Journal {
         for r in &mut self.recent {
             if let Some(s) = &r.image {
                 if s.expired() {
-                    r.evict("会话快照已超时");
+                    r.evict(tr("会话快照已超时"));
                 } else if used + s.size() > 16 * 1024 * 1024 {
-                    r.evict("快照已达到内存上限");
+                    r.evict(tr("快照已达到内存上限"));
                 } else {
                     used += s.size();
                 }
@@ -323,7 +345,7 @@ impl Journal {
                                 available: false,
                                 restorable: false,
                                 remaining: 0,
-                                reason: "仅保留了操作摘要，快照已释放".into(),
+                                reason: tr("仅保留了操作摘要，快照已释放").into(),
                             });
                         }
                     }
@@ -345,7 +367,7 @@ impl Journal {
             .find(|r| r.receipt.db == db && r.receipt.id == id)
             .and_then(|r| r.image.as_ref())
             .filter(|s| !s.expired())
-            .context("记录不属于当前库或快照已释放，请刷新")
+            .context(tr("记录不属于当前库或快照已释放，请刷新"))
     }
     async fn check(&mut self, a: &mut Active, id: i64) -> Result<Verification> {
         let image = self.find(a.profile.db, id)?;
@@ -368,7 +390,7 @@ impl Journal {
         {
             trace.submitted = true;
             trace.snapshot = old.image.take().map(Snapshot::into_recovery);
-            old.evict("已提交恢复，请在对应的恢复记录中核对结果");
+            old.evict(tr("已提交恢复，请在对应的恢复记录中核对结果"));
         }
         result.map(|()| (key, removed))
     }
@@ -396,7 +418,7 @@ impl Journal {
                 return Ok(Event::History(if confirmed {
                     self.list(&a.profile, true)
                 } else {
-                    Err(anyhow::anyhow!("清空操作记录需要确认"))
+                    Err(anyhow::anyhow!(tr("清空操作记录需要确认")))
                 }));
             }
             Request::Verify(id) => return Ok(Event::Verified(id, self.check(a, id).await)),
@@ -404,11 +426,11 @@ impl Journal {
                 let scope = self
                     .find(a.profile.db, id)
                     .map(|s| key_name(s.key()))
-                    .unwrap_or_else(|_| "快照已失效".into());
-                let r = self.start(&a.profile, "恢复快照", scope);
+                    .unwrap_or_else(|_| tr("快照已失效").into());
+                let r = self.start(&a.profile, tr("恢复快照"), scope);
                 let reply = if a.profile.production && a.client.ping().await.is_err() {
                     a.guard.lock();
-                    Ok(Event::Lost("恢复前连接中断，已取消操作".into()))
+                    Ok(Event::Lost(tr("恢复前连接中断，已取消操作").into()))
                 } else {
                     Ok(Event::Restored(
                         self.restore(a, id, confirmed, &mut trace).await,
@@ -431,7 +453,7 @@ impl Journal {
         if let (Some(r), Some(a)) = (row, active) {
             // Failure before EXEC means no editor mutation was submitted.
             let status = if save && !trace.submitted && reply.is_err() {
-                (State::Failed, "提交前检查失败，未执行写入".into())
+                (State::Failed, tr("提交前检查失败，未执行写入").into())
             } else {
                 result_of(&reply, count)
             };

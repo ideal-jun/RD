@@ -1,4 +1,6 @@
 //! UI-independent connection profiles and production safeguards.
+pub mod i18n;
+use crate::i18n::tr;
 use anyhow::{Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 
@@ -14,7 +16,7 @@ pub enum Mode {
 impl Mode {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Single => "单实例",
+            Self::Single => tr("单实例"),
             Self::Sentinel => "Sentinel",
             Self::Cluster => "Cluster",
         }
@@ -45,35 +47,35 @@ pub struct Profile {
 impl Profile {
     pub fn local() -> Self {
         Self {
-            name: "本地 Redis".into(),
+            name: tr("本地 Redis").into(),
             address: "127.0.0.1:6379".into(),
             ..Default::default()
         }
     }
     pub fn validate(&self) -> Result<()> {
-        ensure!(!self.name.trim().is_empty(), "请输入连接名称");
-        ensure!(self.db <= i32::MAX as u32, "DB 编号过大");
+        ensure!(!self.name.trim().is_empty(), tr("请输入连接名称"));
+        ensure!(self.db <= i32::MAX as u32, tr("DB 编号过大"));
         for addr in self.address.split(',') {
             endpoint(addr)?;
         }
         if self.mode == Mode::Single {
-            ensure!(!self.address.contains(','), "单实例只能设置一个地址");
+            ensure!(!self.address.contains(','), tr("单实例只能设置一个地址"));
         }
         if self.mode == Mode::Cluster {
-            ensure!(self.db == 0, "Cluster 仅支持 DB 0");
+            ensure!(self.db == 0, tr("Cluster 仅支持 DB 0"));
         }
         if self.mode == Mode::Sentinel {
-            ensure!(!self.service.trim().is_empty(), "请填写哨兵服务名");
+            ensure!(!self.service.trim().is_empty(), tr("请填写哨兵服务名"));
         }
         if self.ssh {
-            ensure!(self.mode == Mode::Single, "仅单实例支持 SSH");
+            ensure!(self.mode == Mode::Single, tr("仅单实例支持 SSH"));
             endpoint(&self.jump)?;
-            ensure!(!self.ssh_user.is_empty(), "请输入 SSH 用户名");
+            ensure!(!self.ssh_user.is_empty(), tr("请输入 SSH 用户名"));
         }
         if self.tls {
             ensure!(
                 self.cert.is_empty() == self.cert_key.is_empty(),
-                "客户端证书与私钥必须配对"
+                tr("客户端证书与私钥必须配对")
             );
         }
         Ok(())
@@ -87,18 +89,18 @@ pub struct Secrets {
 }
 pub fn endpoint(addr: &str) -> Result<(String, u16)> {
     let Some((host, port)) = addr.trim().rsplit_once(':') else {
-        bail!("地址格式为 host:port")
+        bail!(tr("地址格式为 host:port"))
     };
     let host = host.trim_matches(['[', ']']);
     ensure!(
         !host.is_empty()
             && !host.contains(['@', '/', ' ', ','])
             && !host.chars().any(char::is_control),
-        "主机名无效，请单独填写认证信息"
+        tr("主机名无效，请单独填写认证信息")
     );
     let port = port
         .parse::<std::num::NonZeroU16>()
-        .map_err(|_| anyhow::anyhow!("端口号应为 1 到 65535 之间的整数"))?
+        .map_err(|_| anyhow::anyhow!(tr("端口号应为 1 到 65535 之间的整数")))?
         .get();
     Ok((host.to_owned(), port))
 }
@@ -157,9 +159,9 @@ impl Guard {
     pub fn check(&self, risk: Risk, confirmed: bool) -> Result<()> {
         ensure!(
             risk == Risk::Read || !self.locked(),
-            "生产环境只读，请先解锁"
+            tr("生产环境只读，请先解锁")
         );
-        ensure!(risk != Risk::Confirm || confirmed, "需要二次确认");
+        ensure!(risk != Risk::Confirm || confirmed, tr("需要二次确认"));
         Ok(())
     }
 }

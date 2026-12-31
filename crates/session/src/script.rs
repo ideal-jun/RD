@@ -1,4 +1,6 @@
 use super::*;
+use desk_core::i18n::tr;
+use desk_core::tf;
 use std::sync::atomic::{AtomicBool, AtomicUsize};
 use std::time::{Duration, Instant};
 
@@ -48,7 +50,7 @@ pub(super) fn safe_verb(args: &[String]) -> String {
         | "SREM" | "ZADD" | "ZREM" | "RPUSH" | "LPUSH" | "LSET" | "JSON.SET" | "XADD" | "XACK"
         | "XCLAIM" | "PUBLISH" | "INCR" | "INCRBY" | "DECR" | "APPEND" | "EXPIRE" | "PEXPIRE"
         | "PERSIST" | "FLUSHDB" | "FLUSHALL" | "RENAME" | "COPY" => name,
-        _ => "1 条命令".into(),
+        _ => tr("1 条命令").into(),
     }
 }
 impl Script {
@@ -56,8 +58,9 @@ impl Script {
         if self.lines.len() == 1 {
             safe_verb(&self.lines[0].args)
         } else {
-            format!(
+            tf!(
                 "{} 条命令 · {} 条可能写入",
+                "{} commands · {} possible writes",
                 self.lines.len(),
                 self.lines
                     .iter()
@@ -67,10 +70,10 @@ impl Script {
         }
     }
     pub fn parse(source: &str, multi: bool) -> Result<Self> {
-        ensure!(source.len() <= 256 * 1024, "命令内容超过 256 KiB");
+        ensure!(source.len() <= 256 * 1024, tr("命令内容超过 256 KiB"));
         ensure!(
             multi || !source.contains(['\r', '\n']),
-            "多行命令请切换到脚本模式"
+            tr("多行命令请切换到脚本模式")
         );
         let mut lines = Vec::new();
         for (i, line) in source.lines().enumerate() {
@@ -79,15 +82,29 @@ impl Script {
                 continue;
             }
             let number = i + 1;
-            ensure!(lines.len() < 100, "每次最多执行 100 条命令");
-            let args = parse(text).with_context(|| format!("第 {number} 行的命令格式有误"))?;
-            ensure!(!args[0].is_empty(), "第 {number} 行的命令名称为空");
+            ensure!(lines.len() < 100, tr("每次最多执行 100 条命令"));
+            let args = parse(text).with_context(|| {
+                tf!(
+                    "第 {number} 行的命令格式有误",
+                    "Invalid command on line {number}"
+                )
+            })?;
+            ensure!(
+                !args[0].is_empty(),
+                tf!(
+                    "第 {number} 行的命令名称为空",
+                    "Missing command on line {number}"
+                )
+            );
             if args[0].eq_ignore_ascii_case("SELECT") {
                 ensure!(
                     !multi,
-                    "第 {number} 行不能在脚本中切换 DB，请用单条 SELECT 或顶部 DB 菜单"
+                    tf!(
+                        "第 {number} 行不能在脚本中切换 DB，请用单条 SELECT 或顶部 DB 菜单",
+                        "Line {number} switches DB. Use a standalone SELECT or the DB menu."
+                    )
                 );
-                ensure!(args.len() == 2, "用法为 SELECT 加一个 DB 编号");
+                ensure!(args.len() == 2, tr("用法为 SELECT 加一个 DB 编号"));
             }
             if multi {
                 ensure!(
@@ -105,7 +122,10 @@ impl Script {
                             | "SSUBSCRIBE"
                             | "MONITOR"
                     ),
-                    "第 {number} 行需要持续连接，脚本每行使用独立连接"
+                    tf!(
+                        "第 {number} 行需要持续连接，脚本每行使用独立连接",
+                        "Line {number} needs a persistent connection. Each line runs separately."
+                    )
                 );
             }
             let recall = (text.len() <= 4096 && recallable(&args)).then(|| text.to_owned());
@@ -115,7 +135,7 @@ impl Script {
                 recall,
             });
         }
-        ensure!(!lines.is_empty(), "请输入命令");
+        ensure!(!lines.is_empty(), tr("请输入命令"));
         Ok(Self {
             progress: Arc::new(ScriptProgress {
                 total: lines.len(),
@@ -152,8 +172,9 @@ impl Script {
                 .to_ascii_uppercase()
         };
         if !self.multi {
-            return format!(
+            return tf!(
                 "确认执行 {} 命令？此操作可能修改或删除数据。",
+                "Run {}? This may change or delete data.",
                 verb(&self.lines[0])
             );
         }
@@ -165,10 +186,11 @@ impl Script {
         let names = writes
             .iter()
             .take(5)
-            .map(|l| format!("第 {} 行 {}", l.number, verb(l)))
+            .map(|l| tf!("第 {} 行 {}", "Line {} · {}", l.number, verb(l)))
             .collect::<Vec<_>>();
-        format!(
+        tf!(
             "执行 {} 条命令，其中 {} 条可能写入或删除数据（{}）？各行独立执行，出错即停，已执行的命令不会回滚。",
+            "Run {} commands including {} possible writes or deletions ({})? Each runs independently. Stops on error without rollback.",
             self.lines.len(),
             writes.len(),
             names.join("、")
@@ -224,9 +246,11 @@ pub(super) async fn execute(
         if risk(&line.args) != Risk::Read && a.profile.production && a.client.ping().await.is_err()
         {
             a.guard.lock();
-            return Ok(Event::Lost(format!(
+            return Ok(Event::Lost(tf!(
                 "第 {} 行执行前连接中断，已停止。此前成功 {} 条，未回滚。",
-                line.number, report.completed
+                "Disconnected before line {}. Stopped. {} succeeded without rollback.",
+                line.number,
+                report.completed
             )));
         }
         if stop() {
@@ -254,7 +278,7 @@ pub(super) async fn execute(
             Err(e) => {
                 report.error = true;
                 report.uncertain = desk_redis_client::uncertain(e);
-                ("", &*format!("错误 · {e:#}"))
+                ("", &*tf!("错误 · {e:#}", "Error · {e:#}"))
             }
         };
         if script.multi {
@@ -279,7 +303,7 @@ pub(super) async fn execute(
                 .truncate(report.text.floor_char_boundary(1024 * 1024));
             report
                 .text
-                .push_str("\n… 输出超过 1 MiB，已截断并停止后续命令。");
+                .push_str(tr("\n… 输出超过 1 MiB，已截断并停止后续命令。"));
             report.error = true;
         }
         if report.error {
@@ -290,8 +314,12 @@ pub(super) async fn execute(
         report.error = true;
         let _ = write!(
             report.text,
-            "\n已停止，跳过 {} 条命令，之前的操作未回滚。",
-            report.total - report.completed
+            "{}",
+            tf!(
+                "\n已停止，跳过 {} 条命令，之前的操作未回滚。",
+                "\nStopped. Skipped {} commands. Earlier operations were not rolled back.",
+                report.total - report.completed
+            )
         );
     }
     report.elapsed = start.elapsed();

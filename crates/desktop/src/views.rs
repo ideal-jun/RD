@@ -1,4 +1,6 @@
 use super::*;
+use desk_core::i18n::tr;
+use desk_core::tf;
 use gpui_kit::component::{TitleBar, tooltip::Tooltip};
 use std::sync::{Arc, LazyLock};
 mod connections;
@@ -301,7 +303,7 @@ impl Desk {
         tool(
             "editor-options",
             "ellipsis",
-            "更多 · 预览格式与数据对比",
+            tr("更多 · 预览格式与数据对比"),
             MUTED,
             cx,
             |s, w, c| {
@@ -325,7 +327,7 @@ impl Desk {
             return pane
                 .justify_center()
                 .items_center()
-                .child(muted("正在读取数据…"));
+                .child(muted(tr("正在读取数据…")));
         }
         if let Some(form) = &self.page.new_key {
             return form.view(self, cx);
@@ -338,9 +340,9 @@ impl Desk {
                 return pane
                     .justify_center()
                     .items_center()
-                    .child(heading("无法读取此 Key"))
-                    .child(muted("请检查 Key 是否仍存在，或重试读取。"))
-                    .child(btn("retry", "重新读取", true, cx, |s, w, c| {
+                    .child(heading(tr("无法读取此 Key")))
+                    .child(muted(tr("请检查 Key 是否仍存在，或重试读取。")))
+                    .child(btn("retry", tr("重新读取"), true, cx, |s, w, c| {
                         s.intent(Intent::Switch(s.page.id), w, c)
                     }));
             }
@@ -355,8 +357,8 @@ impl Desk {
                         .justify_center()
                         .child(glyph("database-search", 28., BLUE)),
                 )
-                .child(heading("选择要查看的 Key"))
-                .child(muted("从列表中选择，或在搜索框中输入匹配模式。"));
+                .child(heading(tr("选择要查看的 Key")))
+                .child(muted(tr("从列表中选择，或在搜索框中输入匹配模式。")));
         };
         if let Some(d) = doc {
             let name = display_key(&d.key);
@@ -381,12 +383,12 @@ impl Desk {
                             r.child(tool(
                                 "copy-key",
                                 "copy",
-                                "复制 Key",
+                                tr("复制 Key"),
                                 MUTED,
                                 cx,
                                 move |s, _, c| {
                                     c.write_to_clipboard(ClipboardItem::new_string(name.clone()));
-                                    s.note("已复制 Key");
+                                    s.note(tr("已复制 Key"));
                                 },
                             ))
                         })
@@ -396,7 +398,7 @@ impl Desk {
                             bar.child(tool(
                                 "reload-doc",
                                 "refresh-cw",
-                                "刷新当前页",
+                                tr("刷新当前页"),
                                 MUTED,
                                 cx,
                                 |s, w, c| s.intent(Intent::Refresh, w, c),
@@ -406,7 +408,7 @@ impl Desk {
                             .child(tool(
                                 "delete",
                                 "trash",
-                                "删除整个 Key",
+                                tr("删除整个 Key"),
                                 RED,
                                 cx,
                                 |s, _, c| s.submit(Edit::Delete, c),
@@ -419,7 +421,7 @@ impl Desk {
                         .flex_shrink_0()
                         .child(type_badge(ty))
                         .when(self.page.watch.highlighted(), |r| {
-                            r.child(badge("已变化", GREEN))
+                            r.child(badge(tr("已变化"), GREEN))
                         })
                         .child(divider())
                         .child(self.ttl_chip(d.key.clone(), cx))
@@ -433,11 +435,16 @@ impl Desk {
                             },
                         )
                         .child(spacer())
-                        .when_some(d.total, |r, total| r.child(muted(format!("共 {total} 项"))))
-                        .when_some(self.page.added.as_ref(), |r, added| {
-                            r.child(badge(format!("已添加 {} 项", added.count), GREEN))
+                        .when_some(d.total, |r, total| {
+                            r.child(muted(tf!("共 {total} 项", "{total} items")))
                         })
-                        .when(self.locked, |r| r.child(badge("只读", AMBER))),
+                        .when_some(self.page.added.as_ref(), |r, added| {
+                            r.child(badge(
+                                tf!("已添加 {} 项", "Added {} items", added.count),
+                                GREEN,
+                            ))
+                        })
+                        .when(self.locked, |r| r.child(badge(tr("只读"), AMBER))),
                 );
             if let Some(grid) = &self.page.grid {
                 return pane.child(grid.view(self, cx));
@@ -459,10 +466,10 @@ impl Desk {
                         .child(div().flex_1().child(Input::new(&self.page.filter)))
                         .when(pending_path, |r| {
                             let loaded = d.filter.clone();
-                            r.child(muted("路径待查询").text_color(palette::rgb(AMBER)))
+                            r.child(muted(tr("路径待查询")).text_color(palette::rgb(AMBER)))
                                 .child(btn(
                                     "restore-json-path",
-                                    "还原",
+                                    tr("还原"),
                                     false,
                                     cx,
                                     move |s, w, c| {
@@ -473,9 +480,9 @@ impl Desk {
                         .child(btn(
                             "filter",
                             if ty == "json" {
-                                "查询路径"
+                                tr("查询路径")
                             } else {
-                                "筛选"
+                                tr("筛选")
                             },
                             false,
                             cx,
@@ -525,15 +532,15 @@ impl Desk {
                                 .gap_2()
                                 .child(
                                     muted(if d.groups.is_empty() {
-                                        "暂无消费组".into()
+                                        tr("暂无消费组").into()
                                     } else {
-                                        format!("消费组  {}", d.groups.join("  / "))
+                                        tf!("消费组  {}", "Groups  {}", d.groups.join("  / "))
                                     })
                                     .flex_1()
                                     .truncate(),
                                 )
                                 .child(
-                                    btn("stream-manager", "消费管理", false, cx, {
+                                    btn("stream-manager", tr("消费管理"), false, cx, {
                                         let key = d.key.clone();
                                         move |s, w, c| s.open_stream(key.clone(), w, c)
                                     })
@@ -547,12 +554,12 @@ impl Desk {
                         .child(
                             row()
                                 .gap_2()
-                                .child(muted("组名"))
+                                .child(muted(tr("组名")))
                                 .child(div().flex_1().child(Input::new(&self.page.field)))
-                                .child(btn("group+", "创建组", false, cx, |s, _, c| {
+                                .child(btn("group+", tr("创建组"), false, cx, |s, _, c| {
                                     s.submit(Edit::GroupAdd, c)
                                 }))
-                                .child(btn("group-", "删除组", false, cx, |s, _, c| {
+                                .child(btn("group-", tr("删除组"), false, cx, |s, _, c| {
                                     s.submit(Edit::GroupDelete, c)
                                 })),
                         );
@@ -563,7 +570,7 @@ impl Desk {
             pane = pane.child(
                 row()
                     .gap_2()
-                    .child(muted("成员"))
+                    .child(muted(tr("成员")))
                     .child(div().flex_1().child(Input::new(&self.page.field))),
             );
         }
@@ -585,7 +592,7 @@ impl Desk {
                     segments()
                         .child(segment(
                             "raw",
-                            "原文",
+                            tr("原文"),
                             self.page.presentation.is_none(),
                             cx,
                             |s, w, c| {
@@ -603,7 +610,10 @@ impl Desk {
                                 if s.page.presentation.is_none() {
                                     match json::Presentation::new(s.page.text(c)) {
                                         Ok(view) => s.show_json(view, w, c),
-                                        Err(e) => s.fail(format!("无法解析 JSON · {e}")),
+                                        Err(e) => s.fail(tf!(
+                                            "无法解析 JSON · {e}",
+                                            "Cannot parse JSON · {e}"
+                                        )),
                                     }
                                 }
                             },
@@ -611,12 +621,12 @@ impl Desk {
                 );
             } else {
                 tools = tools.child(muted(if binary {
-                    "只读预览"
+                    tr("只读预览")
                 } else {
                     match ty {
-                        "zset" => "分数",
-                        "stream" => "消息内容",
-                        _ => "原文",
+                        "zset" => tr("分数"),
+                        "stream" => tr("消息内容"),
+                        _ => tr("原文"),
                     }
                 }));
             }
@@ -624,15 +634,15 @@ impl Desk {
                 let action = match &self.page.hint {
                     inspect::Hint::Decode(label) => Some((
                         *label,
-                        "只读预览，保留原始数据".to_string(),
+                        tr("只读预览，保留原始数据").to_string(),
                         inspect::Mode::Auto,
                     )),
                     inspect::Hint::Time(text) => {
-                        Some(("时间戳", text.clone(), inspect::Mode::Time))
+                        Some((tr("时间戳"), text.clone(), inspect::Mode::Time))
                     }
                     inspect::Hint::Json => Some((
-                        "结构",
-                        "搜索或折叠 JSON 节点".to_string(),
+                        tr("结构"),
+                        tr("搜索或折叠 JSON 节点").to_string(),
                         inspect::Mode::Json,
                     )),
                     _ => None,
@@ -670,7 +680,7 @@ impl Desk {
                 tools = tools.child(tool(
                     "find-value",
                     "search",
-                    "查找替换 · ⌘/Ctrl F",
+                    tr("查找替换 · ⌘/Ctrl F"),
                     MUTED,
                     cx,
                     |s, w, c| s.open_find(w, c),
@@ -680,28 +690,28 @@ impl Desk {
                 tools = tools.child(tool(
                     "format",
                     "braces",
-                    "将 JSON 格式化写入草稿",
+                    tr("将 JSON 格式化写入草稿"),
                     MUTED,
                     cx,
                     |s, w, c| match json::Presentation::new(s.page.text(c)) {
                         Ok(view) => {
                             s.show_json(view.apply_format(), w, c);
-                            s.note("草稿已格式化，保存后生效")
+                            s.note(tr("草稿已格式化，保存后生效"))
                         }
-                        Err(e) => s.fail(format!("无法格式化 · {e}")),
+                        Err(e) => s.fail(tf!("无法格式化 · {e}", "Cannot format · {e}")),
                     },
                 ));
             }
             tools = tools.child(tool(
                 "copy-value",
                 "copy",
-                "复制当前内容",
+                tr("复制当前内容"),
                 MUTED,
                 cx,
                 |s, _, c| {
                     let text = s.page.editor.read(c).value().to_string();
                     c.write_to_clipboard(ClipboardItem::new_string(text));
-                    s.note("已复制当前内容")
+                    s.note(tr("已复制当前内容"))
                 },
             ));
             if !doc.is_some_and(|d| d.truncated) {
@@ -760,14 +770,14 @@ impl Desk {
                     .bg(palette::rgb(PANEL))
                     .child(glyph("triangle-alert", 14., AMBER))
                     .child(
-                        muted("服务端已变化，草稿未写入")
+                        muted(tr("服务端已变化，草稿未写入"))
                             .truncate()
                             .flex_1()
                             .text_color(palette::rgb(AMBER)),
                     )
                     .child(btn(
                         "resolve",
-                        "保留草稿，更新基准",
+                        tr("保留草稿，更新基准"),
                         false,
                         cx,
                         |s, _, _| {
@@ -779,7 +789,7 @@ impl Desk {
                                     row.text.clone_from(&latest);
                                 }
                                 s.page.original = latest;
-                                s.note("请核对草稿后再次保存")
+                                s.note(tr("请核对草稿后再次保存"))
                             }
                         },
                     )),
@@ -791,11 +801,11 @@ impl Desk {
             pane = pane.child(
                 row()
                     .gap_2()
-                    .child(muted("Enter 保存 · Esc 取消"))
+                    .child(muted(tr("Enter 保存 · Esc 取消")))
                     .child(spacer())
                     .child(btn(
                         "inline-expand",
-                        "展开编辑",
+                        tr("展开编辑"),
                         false,
                         cx,
                         |s, w, c| s.expand_hash(w, c),
@@ -813,11 +823,15 @@ impl Desk {
                             .child(dot(if dirty { AMBER } else { 0x738099 }))
                             .child(
                                 muted(if dirty {
-                                    "未保存"
+                                    tr("未保存")
                                 } else if binary || !can_write {
-                                    "只读预览"
+                                    tr("只读预览")
                                 } else {
-                                    if valid_json { "JSON 有效" } else { "UTF-8" }
+                                    if valid_json {
+                                        tr("JSON 有效")
+                                    } else {
+                                        "UTF-8"
+                                    }
                                 })
                                 .text_size(px(11.)),
                             ),
@@ -829,7 +843,7 @@ impl Desk {
                         && matches!(ty, "hash" | "set" | "zset"),
                     |r| {
                         r.child(
-                            btn("remove", "删除选中项", false, cx, |s, _, c| {
+                            btn("remove", tr("删除选中项"), false, cx, |s, _, c| {
                                 s.submit(Edit::Remove, c)
                             })
                             .text_color(palette::rgb(RED)),
@@ -843,9 +857,9 @@ impl Desk {
                         btn(
                             "compare-draft",
                             if self.page.conflict.is_some() {
-                                "查看冲突"
+                                tr("查看冲突")
                             } else {
-                                "查看修改"
+                                tr("查看修改")
                             },
                             false,
                             cx,
@@ -858,12 +872,14 @@ impl Desk {
                     dirty && can_write && !invalid_json && !self.page.pending_json_path(cx),
                     |r| {
                         r.child(
-                            btn("submit", "保存修改", true, cx, move |s, _, c| {
+                            btn("submit", tr("保存修改"), true, cx, move |s, _, c| {
                                 s.submit(Edit::Update, c)
                             })
                             .h(px(33.))
                             .px(px(16.))
-                            .tooltip(|w, c| Tooltip::new("保存修改 · Cmd / Ctrl + S").build(w, c)),
+                            .tooltip(|w, c| {
+                                Tooltip::new(tr("保存修改 · Cmd / Ctrl + S")).build(w, c)
+                            }),
                         )
                     },
                 ),
@@ -882,67 +898,63 @@ impl Desk {
         };
         let (action, icon, color, danger) = match &self.confirm {
             Some(Confirm::Save(m)) if matches!(m.action, Edit::PatchHash(_)) => {
-                ("保存表格", "shield-check", BLUE, false)
+                (tr("保存表格"), "shield-check", BLUE, false)
             }
             Some(Confirm::Save(m)) if m.action.is_create() => {
-                ("确认创建", "database-plus", BLUE, false)
+                (tr("确认创建"), "database-plus", BLUE, false)
             }
-            Some(Confirm::Publish(_)) => ("确认发布", "send", BLUE, false),
+            Some(Confirm::Publish(_)) => (tr("确认发布"), "send", BLUE, false),
             Some(Confirm::Settle(m)) if matches!(m.action, desk_redis_client::Settlement::Ack) => {
-                ("确认消息", "check-check", AMBER, false)
+                (tr("确认消息"), "check-check", AMBER, false)
             }
-            Some(Confirm::Settle(_)) => ("重新分配", "arrow-right-left", AMBER, false),
-            Some(Confirm::Client(_)) => ("断开客户端", "unplug", RED, true),
-            Some(Confirm::DisconnectSession(_)) => ("断开连接", "power", RED, true),
-            Some(Confirm::Remove(_)) => ("删除配置", "trash", RED, true),
-            Some(Confirm::ClearReceipts) => ("清空操作记录", "trash", RED, true),
-            Some(Confirm::Restore(_)) => ("确认恢复", "rotate-ccw", AMBER, true),
-            Some(Confirm::ClearHistory) => ("清空历史", "rotate-ccw-clock", AMBER, true),
-            Some(Confirm::Unlock) => ("临时解锁", "lock-open", AMBER, false),
-            Some(Confirm::Console(_)) => ("执行命令", "triangle-alert", AMBER, true),
-            Some(Confirm::Discard(_)) => ("放弃草稿", "triangle-alert", AMBER, true),
-            _ => ("确认删除", "trash", RED, true),
+            Some(Confirm::Settle(_)) => (tr("重新分配"), "arrow-right-left", AMBER, false),
+            Some(Confirm::Client(_)) => (tr("断开客户端"), "unplug", RED, true),
+            Some(Confirm::DisconnectSession(_)) => (tr("断开连接"), "power", RED, true),
+            Some(Confirm::Remove(_)) => (tr("删除配置"), "trash", RED, true),
+            Some(Confirm::ClearReceipts) => (tr("清空操作记录"), "trash", RED, true),
+            Some(Confirm::Restore(_)) => (tr("确认恢复"), "rotate-ccw", AMBER, true),
+            Some(Confirm::ClearHistory) => (tr("清空历史"), "rotate-ccw-clock", AMBER, true),
+            Some(Confirm::Unlock) => (tr("临时解锁"), "lock-open", AMBER, false),
+            Some(Confirm::Console(_)) => (tr("执行命令"), "triangle-alert", AMBER, true),
+            Some(Confirm::Discard(_)) => (tr("放弃草稿"), "triangle-alert", AMBER, true),
+            _ => (tr("确认删除"), "trash", RED, true),
         };
         let title = match &self.confirm {
             Some(Confirm::Client(_)) => {
-                "断开后，正在处理的请求可能受影响。客户端仍可重新连接。".into()
+                tr("断开后，正在处理的请求可能受影响。客户端仍可重新连接。").into()
             }
-            Some(Confirm::ClearReceipts)=>"清空当前连接、当前 DB 的操作记录和对应恢复快照？清空后无法再用这些快照恢复。Redis 数据不会改变。".into(),
-            Some(Confirm::Restore(_))=>"恢复前将再次核对内容和绝对过期时间。如已变化，操作会取消。".into(),
+            Some(Confirm::ClearReceipts)=>tr("清空当前连接、当前 DB 的操作记录和对应恢复快照？清空后无法再用这些快照恢复。Redis 数据不会改变。").into(),
+            Some(Confirm::Restore(_))=>tr("恢复前将再次核对内容和绝对过期时间。如已变化，操作会取消。").into(),
             Some(Confirm::ClearHistory) => {
-                "清空当前 DB 的浏览、搜索、查询历史和本次会话命令记录？收藏和已打开的标签页将保留。"
+                tr("清空当前 DB 的浏览、搜索、查询历史和本次会话命令记录？收藏和已打开的标签页将保留。")
                     .into()
             }
             Some(Confirm::Unlock) => {
-                "临时解锁生产环境？返回首页、切换 DB、切换连接或重连后将恢复只读。".into()
+                tr("临时解锁生产环境？返回首页、切换 DB、切换连接或重连后将恢复只读。").into()
             }
             Some(Confirm::Remove(p)) => {
                 let mut message =
-                    "将删除本机保存的配置、凭据、收藏和历史。Redis 中的数据不受影响。".to_string();
+                    tr("将删除本机保存的配置、凭据、收藏和历史。Redis 中的数据不受影响。").to_string();
                 if self.session_id(&p.id).is_some() {
-                    message.push_str("当前会话会转为临时连接，标签页和草稿保留到断开时。");
+                    message.push_str(tr("当前会话会转为临时连接，标签页和草稿保留到断开时。"));
                 }
                 message
             }
-            Some(Confirm::DisconnectSession(uid)) => format!(
-                "断开将关闭此连接所有 DB 的标签页，并放弃 {} 份未保存的草稿。",
+            Some(Confirm::DisconnectSession(uid)) => tf!("断开将关闭此连接所有 DB 的标签页，并放弃 {} 份未保存的草稿。", "Disconnecting closes all DB tabs on this connection and discards {} unsaved drafts.",
                 self.parked.get(uid).map_or(0, |ws| ws.draft_count(cx))
             ),
-            Some(Confirm::Publish(p)) => format!(
-                "向频道「{}」发布 {} 字节？订阅者会立即收到消息，所有 DB 共用频道。",
+            Some(Confirm::Publish(p)) => tf!("向频道「{}」发布 {} 字节？订阅者会立即收到消息，所有 DB 共用频道。", "Publish to “{}” ({} bytes)? Subscribers receive it immediately. Channels span all DBs.",
                 preview(&p.channel, 90),
                 p.body.len()
             ),
             Some(Confirm::Settle(m)) => match &m.action {
-                desk_redis_client::Settlement::Ack => format!(
-                    "确认这 {} 条消息？它们将从该组的待确认列表移除，Stream 中的原消息保留。",
+                desk_redis_client::Settlement::Ack => tf!("确认这 {} 条消息？它们将从该组的待确认列表移除，Stream 中的原消息保留。", "Acknowledge {} entries? They leave the pending list but remain in the stream.",
                     m.entries.len()
                 ),
                 desk_redis_client::Settlement::Claim {
                     target,
                     min_idle_ms,
-                } => format!(
-                    "将 {} 条消息分配给「{}」？最小空闲时间为 {} 秒。若原消费者仍在处理，可能发生重复消费。",
+                } => tf!("将 {} 条消息分配给「{}」？最小空闲时间为 {} 秒。若原消费者仍在处理，可能发生重复消费。", "Reassign {} entries to “{}” after at least {} idle seconds? An active consumer may process them twice.",
                     m.entries.len(),
                     preview(target, 70),
                     min_idle_ms / 1000
@@ -950,60 +962,54 @@ impl Desk {
             },
             Some(Confirm::Console(plan)) => plan.warning(),
             Some(Confirm::Discard(op)) => match **op {
-                Intent::Connect(..) | Intent::Disconnect => format!(
-                    "重新连接或断开将关闭此连接所有 DB 的标签页，并放弃 {} 份未保存的草稿。",
+                Intent::Connect(..) | Intent::Disconnect => tf!("重新连接或断开将关闭此连接所有 DB 的标签页，并放弃 {} 份未保存的草稿。", "Reconnecting or disconnecting closes all DB tabs on this connection and discards {} drafts.",
                     self.draft_count(cx)
                 ),
-                Intent::Close(id) => format!(
-                    "关闭「{}」并放弃未保存的草稿？",
+                Intent::Close(id) => tf!("关闭「{}」并放弃未保存的草稿？", "Close “{}” and discard the unsaved draft?",
                     self.find_page(id).map(|p| p.title(cx)).unwrap_or_default()
                 ),
-                _ => "放弃当前未保存的草稿？".into(),
+                _ => tr("放弃当前未保存的草稿？").into(),
             },
             Some(Confirm::Save(m)) => {
                 let name = navigation::display_key(&m.key);
                 match m.action {
                     Edit::PatchHash(ref rows) => {
                         let added = rows.iter().filter(|r| r.original.is_none()).count();
-                        format!(
-                            "保存「{name}」的 {} 项修改和 {added} 个新增字段？会核对全部原值，任一冲突时整批取消。",
+                        tf!("保存「{name}」的 {} 项修改和 {added} 个新增字段？会核对全部原值，任一冲突时整批取消。", "Save changes to “{name}” ({} edits and {added} new fields)? Any conflict cancels the batch.",
                             rows.len() - added
                         )
                     }
-                    Edit::Create | Edit::CreateRows(_) => format!(
-                        "创建 {name} · {}{} · {}？",
+                    Edit::Create | Edit::CreateRows(_) => tf!("创建 {name} · {}{} · {}？", "Create {name} · {}{} · {}?",
                         m.kind,
                         match &m.action {
-                            Edit::CreateRows(rows) => format!(" · {} 项", rows.len()),
+                            Edit::CreateRows(rows) => tf!(" · {} 项", " · {} items", rows.len()),
                             _ => String::new(),
                         },
                         m.ttl
-                            .map(|s| format!("TTL {s} 秒"))
-                            .unwrap_or("永久".into())
+                            .map(|s| tf!("TTL {s} 秒", "TTL {s} s"))
+                            .unwrap_or(tr("永久").into())
                     ),
                     Edit::Delete
                         if self
                             .all_pages()
                             .any(|p| p.key.as_deref() == Some(&m.key) && p.dirty(cx)) =>
                     {
-                        format!("删除整个 Key「{name}」并放弃此标签的草稿？请先确认已有备份，部分 Key 无法恢复。")
+                        tf!("删除整个 Key「{name}」并放弃此标签的草稿？请先确认已有备份，部分 Key 无法恢复。", "Delete “{name}” and discard this draft? Check your backup first. Some keys cannot be restored.")
                     }
-                    Edit::Delete => format!("删除整个 Key「{name}」？请先确认已有备份，部分 Key 无法恢复。"),
-                    Edit::GroupDelete => format!(
-                        "删除「{name}」的消费组「{}」？该组的待确认消息记录将丢失。",
+                    Edit::Delete => tf!("删除整个 Key「{name}」？请先确认已有备份，部分 Key 无法恢复。", "Delete the entire key “{name}”? Check your backup first. Some keys cannot be restored."),
+                    Edit::GroupDelete => tf!("删除「{name}」的消费组「{}」？该组的待确认消息记录将丢失。", "Delete group “{0}” from “{name}”? Its pending entry records will be lost.",
                         m.field
                     ),
                     Edit::Remove => {
-                        let mut message = format!(
-                            "从「{name}」删除「{}」？如果这是最后一项，Redis 会同时移除该 Key。",
+                        let mut message = tf!("从「{name}」删除「{}」？如果这是最后一项，Redis 会同时移除该 Key。", "Remove “{0}” from “{name}”? Redis deletes the key if this is the last item.",
                             m.field
                         );
                         if self.page.dirty(cx) {
-                            message.push_str("此项未保存的草稿也会丢弃。");
+                            message.push_str(tr("此项未保存的草稿也会丢弃。"));
                         }
                         message
                     }
-                    _ => format!("从 {name} 删除「{}」？", m.field),
+                    _ => tf!("从 {name} 删除「{}」？", "Remove “{0}” from {name}?", m.field),
                 }
             }
             _ => String::new(),
@@ -1062,11 +1068,12 @@ impl Desk {
                                         .truncate(),
                                     )
                                     .child(
-                                        muted(format!(
+                                        muted(tf!(
                                             "节点 {}  ·  用户 {}",
+                                            "Node {}  ·  User {}",
                                             peer.node,
                                             if peer.user.is_empty() {
-                                                "未知"
+                                                tr("未知")
                                             } else {
                                                 &peer.user
                                             }
@@ -1086,9 +1093,9 @@ impl Desk {
                             .child(btn(
                                 "no",
                                 if matches!(self.confirm, Some(Confirm::Discard(_))) {
-                                    "继续编辑"
+                                    tr("继续编辑")
                                 } else {
-                                    "取消"
+                                    tr("取消")
                                 },
                                 false,
                                 cx,
@@ -1203,7 +1210,7 @@ fn json_nodes(v: &serde_json::Value, base: &str) -> Vec<(String, usize, String)>
     }
     let mut out = vec![];
     if !base.is_empty() && base != "." {
-        out.push((".".to_owned(), 0, "↑  根节点".into()))
+        out.push((".".to_owned(), 0, tr("↑  根节点").into()))
     }
     visit(v, if base == "." { "" } else { base }, 0, &mut out);
     out

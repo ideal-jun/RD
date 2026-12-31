@@ -2,6 +2,8 @@
 //! connection or database change cannot substitute a business console field.
 use super::*;
 use completion::Completion;
+use desk_core::i18n::tr;
+use desk_core::tf;
 use desk_learning::{COMMANDS, Course, LABS, command};
 use gpui_kit::base::TextSelectionHandle;
 
@@ -33,7 +35,7 @@ impl Learning {
         let saved = store.and_then(|db| db.learning_progress().ok());
         let save_failed = saved.is_none();
         let course = Course::new(saved.unwrap_or_default());
-        let search = input("", "搜命令或中文用途", false, w, cx);
+        let search = input("", tr("搜命令或中文用途"), false, w, cx);
         cx.subscribe_in(&search, w, |s, _, ev: &InputEvent, w, c| {
             if !s.learn.visible() {
                 return;
@@ -202,7 +204,10 @@ impl Desk {
         // up documentation must not cancel a script that has already started.
         if self.active.as_ref().is_some_and(|p| p.production) && !self.locked {
             if let Err(err) = self.worker.send(Req::Lock(true), None) {
-                self.fail(format!("生产会话未能锁定 · {err}"));
+                self.fail(tf!(
+                    "生产会话未能锁定 · {err}",
+                    "Failed to lock production · {err}"
+                ));
                 return;
             }
             self.busy += 1;

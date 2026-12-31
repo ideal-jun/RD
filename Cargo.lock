@@ -1444,6 +1444,7 @@ dependencies = [
 name = "desk-learning"
 version = "1.0.0"
 dependencies = [
+ "desk-core",
  "serde",
 ]
 

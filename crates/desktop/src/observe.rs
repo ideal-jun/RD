@@ -1,6 +1,8 @@
 //! A watch is local to one page. Use the existing cancellable document lane,
 //! but keep the editor mounted and recheck drafts when the reply arrives.
 use super::*;
+use desk_core::i18n::tr;
+use desk_core::tf;
 use std::time::Instant;
 
 #[derive(Default)]
@@ -127,7 +129,7 @@ impl Desk {
             Err(e) => {
                 self.reads.accept(ticket);
                 self.watch_every(0);
-                self.fail(format!("自动刷新已停止 · {e}"));
+                self.fail(tf!("自动刷新已停止 · {e}", "Auto-refresh stopped · {e}"));
                 cx.notify();
             }
         }
@@ -141,7 +143,10 @@ impl Desk {
             Ok(Event::Doc(d)) => d,
             Err(e) => {
                 self.watch_every(0);
-                self.fail(format!("自动刷新已停止，保留上次内容 · {e:#}"));
+                self.fail(tf!(
+                    "自动刷新已停止，保留上次内容 · {e:#}",
+                    "Refresh stopped. Showing previous data · {e:#}"
+                ));
                 cx.notify();
                 return;
             }
@@ -158,7 +163,7 @@ impl Desk {
         }
         if old.kind != fresh.kind {
             self.watch_every(0);
-            self.fail("Key 类型已变化，自动刷新已停止，请手动重新读取");
+            self.fail(tr("Key 类型已变化，自动刷新已停止，请手动重新读取"));
             cx.notify();
             return;
         }

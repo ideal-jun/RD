@@ -1,4 +1,5 @@
 use super::*;
+use desk_core::i18n::tr;
 
 pub(super) struct Page {
     pub id: usize,
@@ -41,14 +42,14 @@ impl Page {
             }
         })
         .detach();
-        let field = input("", "字段或成员", false, w, cx);
+        let field = input("", tr("字段或成员"), false, w, cx);
         cx.subscribe(&field, |_, _, event: &InputEvent, c| {
             if matches!(event, InputEvent::Change) {
                 c.notify();
             }
         })
         .detach();
-        let filter = input("", "筛选模式 / JSON 路径", false, w, cx);
+        let filter = input("", tr("筛选模式 / JSON 路径"), false, w, cx);
         cx.subscribe_in(&filter, w, |s, f, event: &InputEvent, w, c| {
             if f != &s.page.filter || s.tab != Tab::Data || s.active.is_none() {
                 return;

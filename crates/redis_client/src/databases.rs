@@ -1,4 +1,6 @@
 use super::*;
+use desk_core::i18n::tr;
+use desk_core::tf;
 
 #[derive(Default, Debug)]
 pub struct Databases {
@@ -63,20 +65,20 @@ impl Client {
     /// network failure the caller must drop this client before any more work.
     pub async fn select_database(&mut self, db: u32) -> Result<Selection> {
         if self.p.mode == Mode::Cluster {
-            return Ok(Selection::Rejected("Cluster 仅支持 DB 0".into()));
+            return Ok(Selection::Rejected(tr("Cluster 仅支持 DB 0").into()));
         }
         if db > i32::MAX as u32 {
-            return Ok(Selection::Rejected("DB 编号超出范围".into()));
+            return Ok(Selection::Rejected(tr("DB 编号超出范围").into()));
         }
         if db == self.p.db {
             return Ok(Selection::Applied);
         }
         if std::sync::Arc::strong_count(&self.survey_scope) > 1 {
             return Ok(Selection::Rejected(
-                "请先停止大 Key 检测或等待检测完成".into(),
+                tr("请先停止大 Key 检测或等待检测完成").into(),
             ));
         }
-        let node = self.nodes.values_mut().next().context("未连接")?;
+        let node = self.nodes.values_mut().next().context(tr("未连接"))?;
         match cmd("SELECT")
             .arg(db)
             .query_async::<Value>(&mut node.conn)
@@ -88,16 +90,19 @@ impl Client {
             }
             Err(e) if e.code().is_some() => {
                 let message = match e.code() {
-                    Some("NOPERM") => "当前账号没有 SELECT 权限".into(),
+                    Some("NOPERM") => tr("当前账号没有 SELECT 权限").into(),
                     _ if e.to_string().contains("DB index is out of range") => {
-                        format!("DB {db} 超出服务器支持的范围")
+                        tf!(
+                            "DB {db} 超出服务器支持的范围",
+                            "DB {db} out of server range"
+                        )
                     }
-                    _ => format!("切换 DB {db} 失败 · {e}"),
+                    _ => tf!("切换 DB {db} 失败 · {e}", "Cannot switch to DB {db} · {e}"),
                 };
                 Ok(Selection::Rejected(message))
             }
             Err(e) => Err(e.into()),
-            Ok(_) => bail!("SELECT 响应异常"),
+            Ok(_) => bail!(tr("SELECT 响应异常")),
         }
     }
 }

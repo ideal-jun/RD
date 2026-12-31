@@ -1,4 +1,6 @@
 use super::*;
+use desk_core::i18n::tr;
+use desk_core::tf;
 use desk_redis_client::{
     Archive, ExpirationFilter, KeyFilter, Operation, Outcome, Progress, Report, Target,
 };
@@ -34,13 +36,13 @@ pub enum TaskKind {
 impl TaskKind {
     pub fn title(self) -> &'static str {
         match self {
-            Self::CheckCopy => "正在检查源数据和目标库",
-            Self::Transfer => "跨实例复制",
-            Self::Copy => "批量跨库复制",
-            Self::Delete => "批量删除",
-            Self::Ttl => "批量设置 TTL",
-            Self::Export => "导出备份",
-            Self::Import => "导入备份",
+            Self::CheckCopy => tr("正在检查源数据和目标库"),
+            Self::Transfer => tr("跨实例复制"),
+            Self::Copy => tr("批量跨库复制"),
+            Self::Delete => tr("批量删除"),
+            Self::Ttl => tr("批量设置 TTL"),
+            Self::Export => tr("导出备份"),
+            Self::Import => tr("导入备份"),
         }
     }
 }
@@ -129,14 +131,17 @@ fn parse_bounds(min: &str, max: &str) -> Result<ExpirationFilter> {
         if s.trim().is_empty() {
             return Ok(None);
         }
-        let n = s.trim().parse::<u64>().context("剩余秒数应为非负整数")?;
-        ensure!(n <= i64::MAX as u64, "剩余秒数过大");
+        let n = s
+            .trim()
+            .parse::<u64>()
+            .context(tr("剩余秒数应为非负整数"))?;
+        ensure!(n <= i64::MAX as u64, tr("剩余秒数过大"));
         Ok(Some(n))
     };
     let (min, max) = (parse(min)?, parse(max)?);
     ensure!(
         !matches!((min,max),(Some(a),Some(b)) if a>b),
-        "最短时间不能大于最长时间"
+        tr("最短时间不能大于最长时间")
     );
     Ok(ExpirationFilter::Timed { min, max })
 }
@@ -168,7 +173,7 @@ impl Desk {
         let bound = |n: Option<u64>| n.map(|s| s.to_string()).unwrap_or_default();
         let pattern = input(
             &val(&self.pattern, cx),
-            "留空显示全部，如 order:*",
+            tr("留空显示全部，如 order:*"),
             false,
             w,
             cx,
@@ -179,8 +184,8 @@ impl Desk {
             kinds: f.kinds.clone(),
             expiration: f.expiration.clone(),
             pattern,
-            min: input(&bound(min), "最短秒数", false, w, cx),
-            max: input(&bound(max), "最长秒数", false, w, cx),
+            min: input(&bound(min), tr("最短秒数"), false, w, cx),
+            max: input(&bound(max), tr("最长秒数"), false, w, cx),
         }));
     }
     pub fn apply_filters(&mut self, reset: bool, w: &mut Window, cx: &mut Cx) {
@@ -219,11 +224,11 @@ impl Desk {
     }
     pub fn choose_import(&mut self, w: &mut Window, cx: &mut Cx) {
         if self.locked || self.active.is_none() {
-            self.fail("请先连接并解锁只读会话");
+            self.fail(tr("请先连接并解锁只读会话"));
             return;
         }
         if self.pending.is_some() {
-            self.fail("请等待当前写入完成");
+            self.fail(tr("请等待当前写入完成"));
             return;
         }
         let session = (
@@ -235,7 +240,7 @@ impl Desk {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("选择 RD 备份".into()),
+            prompt: Some(tr("选择 RD 备份").into()),
         });
         cx.spawn_in(w, async move |view, cx| {
             let paths = picker.await;
@@ -252,7 +257,7 @@ impl Desk {
                         s.tools.error = None;
                         s.send(Req::Inspect(files[0].clone()));
                     }
-                    Ok(Err(e)) => s.fail(format!("无法选择文件 · {e}")),
+                    Ok(Err(e)) => s.fail(tf!("无法选择文件 · {e}", "Cannot select file · {e}")),
                     _ => {}
                 }
                 c.notify();
@@ -267,7 +272,7 @@ impl Desk {
         w: &mut Window,
         cx: &mut Cx,
     ) {
-        let field = review_input("", "可选，例如 staging:", w, cx);
+        let field = review_input("", tr("可选，例如 staging:"), w, cx);
         self.tools.sheet = Some(Sheet::Review(Review {
             kind: TaskKind::Import,
             targets: vec![],
@@ -278,15 +283,15 @@ impl Desk {
     }
     pub fn review_bulk(&mut self, kind: TaskKind, w: &mut Window, cx: &mut Cx) {
         if self.active.is_none() || (self.locked && kind != TaskKind::Export) {
-            self.fail("请先连接并解锁只读会话");
+            self.fail(tr("请先连接并解锁只读会话"));
             return;
         }
         if self.pending.is_some() {
-            self.fail("请等待当前写入完成");
+            self.fail(tr("请等待当前写入完成"));
             return;
         }
         if self.tools.selected.is_empty() {
-            self.fail("请先勾选需要操作的 Key");
+            self.fail(tr("请先勾选需要操作的 Key"));
             return;
         }
         if kind == TaskKind::Delete
@@ -297,7 +302,7 @@ impl Desk {
                     && p.dirty(cx)
             })
         {
-            self.fail("选中的 Key 有未保存草稿，请先保存或取消勾选");
+            self.fail(tr("选中的 Key 有未保存草稿，请先保存或取消勾选"));
             return;
         }
         let targets = self
@@ -316,9 +321,9 @@ impl Desk {
             targets,
             archive: None,
             field: if kind == TaskKind::Copy {
-                review_input("", "目标 DB 编号", w, cx)
+                review_input("", tr("目标 DB 编号"), w, cx)
             } else {
-                review_input("3600", "自定义秒数", w, cx)
+                review_input("3600", tr("自定义秒数"), w, cx)
             },
             permanent: false,
         }));
@@ -351,7 +356,10 @@ impl Desk {
                     {
                         match path {
                             Ok(Ok(Some(path))) => s.start_bulk(Some(path), w, c),
-                            Ok(Err(e)) => s.tools.error = Some(format!("无法选择路径 · {e}")),
+                            Ok(Err(e)) => {
+                                s.tools.error =
+                                    Some(tf!("无法选择路径 · {e}", "Cannot select path · {e}"))
+                            }
                             _ => {}
                         }
                         c.notify();
@@ -378,7 +386,7 @@ impl Desk {
                     Some(db)
                 }
                 _ => {
-                    self.tools.error = Some("请输入同一实例的其他 DB 编号".into());
+                    self.tools.error = Some(tr("请输入同一实例的其他 DB 编号").into());
                     return;
                 }
             }
@@ -390,7 +398,7 @@ impl Desk {
                 Ok(Some(n)) => Some(n),
                 _ => {
                     self.tools.error =
-                        Some("请输入 1 到 2147483647 之间的整数秒，或选择永久".into());
+                        Some(tr("请输入 1 到 2147483647 之间的整数秒，或选择永久").into());
                     return;
                 }
             }
@@ -398,14 +406,16 @@ impl Desk {
             None
         };
         if self.busy > 0 {
-            self.tools.error = Some("请等待读取完成后再操作".into());
+            self.tools.error = Some(tr("请等待读取完成后再操作").into());
             return;
         }
         let Some(Sheet::Review(r)) = self.tools.sheet.take() else {
             return;
         };
         let operation = match r.kind {
-            TaskKind::CheckCopy | TaskKind::Transfer => unreachable!("跨实例复制使用独立预览"),
+            TaskKind::CheckCopy | TaskKind::Transfer => {
+                unreachable!("{}", tr("跨实例复制使用独立预览"))
+            }
             TaskKind::Copy => {
                 Operation::CopyToDb(r.targets, copy_db.expect("validated destination"))
             }

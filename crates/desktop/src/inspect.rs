@@ -2,6 +2,8 @@
 use anyhow::{Context, Result, bail, ensure};
 use base64::{Engine, engine::general_purpose::*};
 use chrono::{Local, Utc};
+use desk_core::i18n::tr;
+use desk_core::tf;
 use flate2::read::{MultiGzDecoder, ZlibDecoder};
 use std::{
     collections::{BTreeMap, HashSet},
@@ -47,8 +49,8 @@ fn inflate(input: &[u8]) -> Result<Vec<u8>> {
     decoder
         .take(LIMIT as u64 + 1)
         .read_to_end(&mut out)
-        .context("压缩数据不完整或格式不正确")?;
-    ensure!(out.len() <= LIMIT, "解压后超过 2 MiB，已停止预览");
+        .context(tr("压缩数据不完整或格式不正确"))?;
+    ensure!(out.len() <= LIMIT, tr("解压后超过 2 MiB，已停止预览"));
     Ok(out)
 }
 
@@ -61,7 +63,7 @@ fn unescape(input: &str) -> Result<Vec<u8>> {
                 bytes
                     .next()
                     .and_then(|x| (x as char).to_digit(16))
-                    .context("无效的 URL 百分号编码")
+                    .context(tr("无效的 URL 百分号编码"))
             };
             ret.push((digit()? * 16 + digit()?) as u8);
         } else {
@@ -72,32 +74,33 @@ fn unescape(input: &str) -> Result<Vec<u8>> {
 }
 fn decode64(s: &str) -> Result<Vec<u8>> {
     let clean: String = s.split_ascii_whitespace().collect();
-    ensure!(!clean.is_empty(), "Base64 内容为空");
+    ensure!(!clean.is_empty(), tr("Base64 内容为空"));
     [STANDARD, STANDARD_NO_PAD, URL_SAFE, URL_SAFE_NO_PAD]
         .iter()
         .find_map(|e| e.decode(&clean).ok())
-        .context("无效的 Base64 编码")
+        .context(tr("无效的 Base64 编码"))
 }
 fn timestamp(s: &str) -> Result<String> {
     let s = s.trim();
     let n = s
         .parse::<i64>()
-        .context("请输入 Unix 秒、毫秒、微秒或纳秒整数")?;
+        .context(tr("请输入 Unix 秒、毫秒、微秒或纳秒整数"))?;
     let unit = match s.trim_start_matches(['+', '-']).len() {
         1..=10 => 1_000_000_000,
         11..=13 => 1_000_000,
         14..=16 => 1000,
         17..=19 => 1,
-        _ => bail!("无法识别时间戳精度"),
+        _ => bail!(tr("无法识别时间戳精度")),
     };
     let per_second = 1_000_000_000 / unit;
     let t = chrono::DateTime::<Utc>::from_timestamp(
         n.div_euclid(per_second),
         (n.rem_euclid(per_second) * unit) as u32,
     )
-    .context("时间超出可显示范围")?;
-    Ok(format!(
+    .context(tr("时间超出可显示范围"))?;
+    Ok(tf!(
         "本地时间    {}\nUTC         {}\n\nUnix 秒     {}\nUnix 毫秒   {}",
+        "Local       {}\nUTC         {}\n\nUnix s      {}\nUnix ms     {}",
         t.with_timezone(&Local).to_rfc3339(),
         t.to_rfc3339(),
         t.timestamp(),
@@ -152,7 +155,7 @@ pub enum Hint {
 impl Hint {
     pub fn detect(bytes: &[u8], json_mode: bool) -> Self {
         if compressed(bytes) && !json_mode {
-            return Self::Decode("解压预览");
+            return Self::Decode(tr("解压预览"));
         }
         let Some(text) = readable(bytes) else {
             return Self::Plain;
@@ -173,13 +176,13 @@ impl Hint {
             return Self::Time(v);
         }
         if s.contains('%') && unescape(text).is_ok_and(|d| readable(&d).is_some()) {
-            return Self::Decode("URL 解码");
+            return Self::Decode(tr("URL 解码"));
         }
         if s.len() >= 8
             && !s.chars().any(char::is_whitespace)
             && decode64(s).is_ok_and(|d| compressed(&d) || readable(&d).is_some())
         {
-            return Self::Decode("Base64 解码");
+            return Self::Decode(tr("Base64 解码"));
         }
         Self::Plain
     }
@@ -192,17 +195,17 @@ pub struct Projection {
 impl Projection {
     pub fn build(b: &[u8], mode: Mode) -> Result<Self> {
         let raw = readable(b);
-        let require = || raw.context("内容含非文本字节，请使用 HEX 或解压预览");
+        let require = || raw.context(tr("内容含非文本字节，请使用 HEX 或解压预览"));
         let mut path = vec![];
         let mut data = None;
         let s = raw.unwrap_or_default().trim();
         let time =
             matches!(s.trim_start_matches('-').len(), 10 | 13 | 16 | 19) && timestamp(s).is_ok();
         match mode {
-            Mode::Time => return Ok(Self::plain("Unix 时间戳", timestamp(require()?)?)),
+            Mode::Time => return Ok(Self::plain(tr("Unix 时间戳"), timestamp(require()?)?)),
             Mode::Hex => return Ok(Self::plain("HEX", hexdump(b))),
             Mode::Raw => return Ok(Self::plain("UTF-8", require()?.into())),
-            Mode::Auto if time => return Ok(Self::plain("Unix 时间戳", timestamp(s)?)),
+            Mode::Auto if time => return Ok(Self::plain(tr("Unix 时间戳"), timestamp(s)?)),
             Mode::Base64 => {
                 data = Some(decode64(require()?)?);
                 path.push("Base64");
@@ -244,7 +247,7 @@ impl Projection {
             input
         };
         let Some(text) = readable(bytes) else {
-            ensure!(mode != Mode::Json, "内容无法解析为 UTF-8 JSON");
+            ensure!(mode != Mode::Json, tr("内容无法解析为 UTF-8 JSON"));
             path.push("HEX");
             return Ok(Self::plain(&path.join(" → "), hexdump(bytes)));
         };
@@ -258,7 +261,7 @@ impl Projection {
                         text: json.pretty,
                     });
                 }
-                Err(e) if mode == Mode::Json => return Err(e.context("JSON 解析失败")),
+                Err(e) if mode == Mode::Json => return Err(e.context(tr("JSON 解析失败"))),
                 _ => {}
             }
         }
@@ -269,7 +272,7 @@ impl Projection {
         Self {
             format: format.to_owned(),
             text,
-            tree: Err(anyhow::anyhow!("文本视图")),
+            tree: Err(anyhow::anyhow!(tr("文本视图"))),
         }
     }
 }
@@ -301,7 +304,7 @@ fn index(input: &str) -> Result<Vec<Node>> {
         match word {
             "," | ":" => continue,
             "}" | "]" => {
-                let parent = stack.pop().context("无效的 JSON")?;
+                let parent = stack.pop().context(tr("无效的 JSON"))?;
                 let node = &mut nodes[parent.id];
                 node.span.end = span.end;
                 node.value = format!(
@@ -333,9 +336,9 @@ fn index(input: &str) -> Result<Vec<Node>> {
         bytes += path.len();
         ensure!(
             bytes <= LIMIT && nodes.len() < TREE_LIMIT,
-            "JSON 结构过大，已切换至文本"
+            tr("JSON 结构过大，已切换至文本")
         );
-        ensure!(seen.insert(path.clone()), "存在重复字段，已切换至文本");
+        ensure!(seen.insert(path.clone()), tr("存在重复字段，已切换至文本"));
         let depth = stack.len();
         if matches!(word, "{" | "[") {
             stack.push(Stack {
@@ -389,7 +392,7 @@ impl Pair {
     }
 }
 fn fields(input: &str) -> Result<BTreeMap<String, String>> {
-    ensure!(input.trim_start().starts_with(['{', '[']), "文本");
+    ensure!(input.trim_start().starts_with(['{', '[']), tr("文本"));
     serde_json::from_str::<serde_json::Value>(input)?;
     Ok(index(input)?
         .into_iter()
@@ -425,7 +428,7 @@ fn by_line(a: &str, b: &str) -> Result<Vec<Pair>> {
     let split = |s: &str| s.bytes().filter(|x| *x == b'\n').take(65537).count() <= 65536;
     ensure!(
         split(a) && split(b),
-        "文本超过 65,536 个换行符，请缩小对比范围"
+        tr("文本超过 65,536 个换行符，请缩小对比范围")
     );
     let diff = similar::TextDiff::configure()
         .timeout(Duration::from_millis(100))
@@ -517,13 +520,13 @@ impl Comparison {
             {
                 match by_path(a, b) {
                     Ok(rows) => {
-                        result.kind = "JSON 路径";
+                        result.kind = tr("JSON 路径");
                         return result.finish(rows);
                     }
-                    Err(_) => result.notice = "JSON 无法逐项对比，已按文本处理".into(),
+                    Err(_) => result.notice = tr("JSON 无法逐项对比，已按文本处理").into(),
                 }
             }
-            result.kind = "文本行";
+            result.kind = tr("文本行");
             by_line(a, b)
         } else {
             result.kind = "HEX";
@@ -548,7 +551,10 @@ impl Comparison {
                 change += 1;
             }
         }
-        self.summary = format!("新增 {add}    删除 {remove}    修改 {change}");
+        self.summary = tf!(
+            "新增 {add}    删除 {remove}    修改 {change}",
+            "Added {add}    Removed {remove}    Changed {change}"
+        );
         self.rows = rows;
         self.filter(true);
         self

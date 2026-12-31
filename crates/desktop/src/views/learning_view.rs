@@ -1,4 +1,6 @@
 use super::*;
+use desk_core::i18n::tr;
+use desk_core::tf;
 use desk_learning::{COMMANDS, GROUPS, HEADINGS, LABS, Lab, command};
 use gpui_kit::{
     base::SelectableText,
@@ -52,10 +54,10 @@ impl Desk {
             .gap_3()
             .child(brand_mark(window.scale_factor()))
             .child(divider())
-            .child(muted("学习中心").text_size(px(13.)).mr_3());
+            .child(muted(tr("学习中心")).text_size(px(13.)).mr_3());
         for (title, icon, selected) in [
-            ("命令大全", "book-open", lab.is_none()),
-            ("场景练习", "flask-conical", lab.is_some()),
+            (tr("命令大全"), "book-open", lab.is_none()),
+            (tr("场景练习"), "flask-conical", lab.is_some()),
         ] {
             let color = if selected { BLUE } else { MUTED };
             bar = bar.child(
@@ -80,22 +82,23 @@ impl Desk {
         }
         bar = bar
             .child(spacer())
+            .child(super::navigation::language_switch(cx))
             .child(
                 row()
                     .gap_1()
                     .child(glyph("shield-check", 16., GREEN))
-                    .child(muted("本地模拟").text_color(palette::rgb(GREEN))),
+                    .child(muted(tr("本地模拟")).text_color(palette::rgb(GREEN))),
             )
             .child(divider())
             .child(
                 link("close-learn", FG, cx, Desk::close_learning)
                     .child(glyph("arrow-left", 15., MUTED))
                     .child(if self.tab == Tab::Home {
-                        "返回首页"
+                        tr("返回首页")
                     } else {
-                        "返回工作区"
+                        tr("返回工作区")
                     })
-                    .tooltip(|w, c| Tooltip::new("返回 · F1").build(w, c)),
+                    .tooltip(|w, c| Tooltip::new(tr("返回 · F1")).build(w, c)),
             );
         let title = TitleBar::new()
             .h(px(52.))
@@ -103,14 +106,16 @@ impl Desk {
             .border_color(palette::rgb(EDGE))
             .child(bar);
         let status = if lab.is_some() {
-            format!(
+            tf!(
                 "已完成 {} / {} 个场景",
+                "{} / {} exercises done",
                 progress.completed.len(),
                 LABS.len()
             )
         } else {
-            format!(
+            tf!(
                 "已练习 {} / {} 条命令",
+                "{} / {} commands tried",
                 progress.practiced.len(),
                 COMMANDS.len()
             )
@@ -124,14 +129,14 @@ impl Desk {
             .border_color(palette::rgb(EDGE))
             .bg(palette::rgb(PANEL))
             .child(glyph("hard-drive", 14., MUTED))
-            .child(muted("仅操作练习数据"))
+            .child(muted(tr("仅操作练习数据")))
             .child(divider())
             .child(muted(status))
             .when(l.save_failed, |r| {
-                r.child(muted("进度暂存于本次会话").text_color(palette::rgb(AMBER)))
+                r.child(muted(tr("进度暂存于本次会话")).text_color(palette::rgb(AMBER)))
             })
             .child(spacer())
-            .child(muted("Redis 7.2 常用语法"));
+            .child(muted(tr("Redis 7.2 常用语法")));
         let article = match lab {
             None => self.command_article(compact, cx),
             Some(lab) => self.exercise_article(lab, compact, cx),
@@ -184,7 +189,7 @@ impl Desk {
             .p(px(13.))
             .gap_2();
         if l.course.lab().is_some() {
-            let mut topics = side.child(muted("场景练习").my_2().ml_2());
+            let mut topics = side.child(muted(tr("场景练习")).my_2().ml_2());
             for (i, lab) in LABS.iter().enumerate() {
                 let on = i + 1 == l.course.active();
                 let done = l.course.progress.completed.contains(&i);
@@ -204,7 +209,7 @@ impl Desk {
                     .child(
                         col()
                             .gap_1()
-                            .child(label(lab.title).text_color(palette::rgb(color)))
+                            .child(label(tr(lab.title)).text_color(palette::rgb(color)))
                             .child(
                                 mono(lab.commands)
                                     .text_size(px(11.))
@@ -217,7 +222,7 @@ impl Desk {
             }
             return topics
                 .child(spacer())
-                .child(muted("每个场景有独立的数据和时钟。").px_2().pb_2());
+                .child(muted(tr("每个场景有独立的数据和时钟。")).px_2().pb_2());
         }
         let query = val(&l.search, cx);
         let flat = !query.trim().is_empty() || l.filter != 0;
@@ -228,7 +233,7 @@ impl Desk {
             .gap_1()
             .border_b_1()
             .border_color(palette::rgb(EDGE));
-        for (i, title) in ["全部", "收藏", "练过"].into_iter().enumerate() {
+        for (i, title) in [tr("全部"), tr("收藏"), tr("练过")].into_iter().enumerate() {
             let on = l.filter == i;
             let color = if on { FG } else { MUTED };
             filters = filters.child(
@@ -256,11 +261,11 @@ impl Desk {
             .gap(px(2.));
         if docs.is_empty() {
             let msg = if !query.is_empty() {
-                "没有匹配的命令"
+                tr("没有匹配的命令")
             } else if l.filter == 1 {
-                "点击命令右上角的星标收藏"
+                tr("点击命令右上角的星标收藏")
             } else {
-                "执行过的命令会显示在这里"
+                tr("执行过的命令会显示在这里")
             };
             tree = tree.child(muted(msg).p_3());
         }
@@ -286,7 +291,7 @@ impl Desk {
                         MUTED,
                     ))
                     .child(glyph(group.icon, 15., MUTED))
-                    .child(label(group.title))
+                    .child(label(tr(group.title)))
                     .child(spacer())
                     .child(muted(grouped.clone().count().to_string())),
                 );
@@ -320,7 +325,7 @@ impl Desk {
                             .text_color(palette::rgb(if on { BLUE } else { FG })),
                     )
                     .child(
-                        muted(doc.title)
+                        muted(tr(doc.title))
                             .truncate()
                             .when(on, |r| r.text_color(palette::rgb(BLUE))),
                     )
@@ -354,18 +359,22 @@ impl Desk {
                     .text_size(px(if compact { 22. } else { 26. }))
                     .font_weight(FontWeight::BOLD),
             )
-            .child(label(doc.title).text_size(px(17.)))
+            .child(label(tr(doc.title)).text_size(px(17.)))
             .child(if doc.write {
-                badge("写入", AMBER)
+                badge(tr("写入"), AMBER)
             } else {
-                badge("只读", GREEN)
+                badge(tr("只读"), GREEN)
             })
             .child(spacer())
             .child(
                 tool(
                     "lesson-favorite",
                     "star",
-                    if fav { "取消收藏" } else { "收藏命令" },
+                    if fav {
+                        tr("取消收藏")
+                    } else {
+                        tr("收藏命令")
+                    },
                     if fav { AMBER } else { MUTED },
                     cx,
                     move |s, w, c| {
@@ -381,13 +390,13 @@ impl Desk {
             );
         let meta = row()
             .gap_3()
-            .child(muted(format!("{}  {}", group.title, group.kind)))
+            .child(muted(format!("{}  {}", tr(group.title), group.kind)))
             .child(divider())
-            .child(muted(format!("Redis {} 起", doc.since)))
+            .child(muted(tf!("Redis {} 起", "Since Redis {}", doc.since)))
             .child(divider())
-            .child(muted("复杂度"))
+            .child(muted(tr("复杂度")))
             .child(
-                mono(doc.cost)
+                mono(tr(doc.cost))
                     .text_size(px(12.))
                     .text_color(palette::rgb(0xb3bbca)),
             );
@@ -397,7 +406,7 @@ impl Desk {
             .py(px(if compact { 7. } else { 10. }))
             .rounded_md()
             .bg(palette::rgb(CTRL))
-            .child(muted("常用写法").flex_shrink_0())
+            .child(muted(tr("常用写法")).flex_shrink_0())
             .child(
                 mono(doc.name)
                     .font_weight(FontWeight::SEMIBOLD)
@@ -433,7 +442,7 @@ impl Desk {
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(palette::rgb(if on { BLUE } else { MUTED }))
                 .hover(|r| r.text_color(palette::rgb(FG)))
-                .child(*name)
+                .child(tr(name))
                 .child(underline(on)),
             );
         }
@@ -443,7 +452,7 @@ impl Desk {
             .gap(px(gap))
             .child(heading)
             .child(meta)
-            .child(selectable("doc-summary", doc.description).line_height(px(21.)))
+            .child(selectable("doc-summary", tr(doc.description)).line_height(px(21.)))
             .child(syntax)
             .child(tabs);
         let mut rows = col().gap(px(if compact { 4. } else { 7. })).flex_shrink_0();
@@ -454,7 +463,7 @@ impl Desk {
                     .line_height(px(20.))
                     .gap_2()
                     .child(
-                        mono(name)
+                        mono(tr(name))
                             .w(px(124.))
                             .flex_shrink_0()
                             .font_weight(FontWeight::MEDIUM),
@@ -463,7 +472,7 @@ impl Desk {
                         div()
                             .flex_1()
                             .text_color(palette::rgb(0xc7cedc))
-                            .child(SelectableText::new(("definition", i), desc)),
+                            .child(SelectableText::new(("definition", i), tr(desc))),
                     ),
             );
         }
@@ -481,14 +490,18 @@ impl Desk {
             .child(
                 row()
                     .gap_3()
-                    .child(heading(lab.title).text_size(px(22.)))
+                    .child(heading(tr(lab.title)).text_size(px(22.)))
                     .child(if passed {
-                        badge("挑战完成", GREEN)
+                        badge(tr("挑战完成"), GREEN)
                     } else {
-                        badge(format!("第 {} / {n} 步", step + 1), BLUE)
+                        badge(tf!("第 {} / {n} 步", "Step {} / {n}", step + 1), BLUE)
                     })
                     .child(spacer())
-                    .child(muted(format!("{}   ·   独立模拟时钟", lab.commands))),
+                    .child(muted(tf!(
+                        "{}   ·   独立模拟时钟",
+                        "{}   ·   Simulated clock",
+                        lab.commands
+                    ))),
             );
         let mut meter = row().gap_2();
         for i in 0..n {
@@ -518,13 +531,13 @@ impl Desk {
                     .text_color(palette::rgb(color))
                     .when(i < step, |r| r.child(glyph("circle-check", 16., GREEN)))
                     .when(i >= step, |r| r.child(mono(format!("{:02}", i + 1))))
-                    .child(task.title),
+                    .child(tr(task.title)),
             );
         }
         let tip = course
             .task()
-            .map(|task| task.instruction)
-            .unwrap_or("挑战完成！可以重做本题，也可以选择其他场景。");
+            .map(|task| tr(task.instruction))
+            .unwrap_or(tr("挑战完成！可以重做本题，也可以选择其他场景。"));
         info.child(
             row()
                 .gap_2()
@@ -539,7 +552,7 @@ impl Desk {
                         link("forward", BLUE, cx, |s, w, c| {
                             s.submit_lesson(Some(":time 60"), w, c)
                         })
-                        .child("快进 60 秒"),
+                        .child(tr("快进 60 秒")),
                     )
                 }),
         )
@@ -582,12 +595,12 @@ impl Desk {
                 && setups.insert(setup)
             {
                 menu = menu.child(item(
-                    format!("准备数据 · {}", ex.title),
+                    tf!("准备数据 · {}", "Setup · {}", tr(ex.title)),
                     setup,
-                    "先执行这条命令准备练习数据",
+                    tr("先执行这条命令准备练习数据"),
                 ));
             }
-            menu = menu.child(item(ex.title.into(), ex.line, ex.note));
+            menu = menu.child(item(tr(ex.title).into(), ex.line, tr(ex.note)));
         }
         menu
     }
@@ -615,7 +628,7 @@ impl Desk {
                         link("hint", BLUE, cx, |s, w, c| {
                             s.submit_lesson(Some(":hint"), w, c)
                         })
-                        .child("提示"),
+                        .child(tr("提示")),
                     )
                     .child(
                         link("answer", BLUE, cx, |s, w, c| {
@@ -623,7 +636,7 @@ impl Desk {
                                 s.fill_sample(answer, w, c)
                             }
                         })
-                        .child("填入答案"),
+                        .child(tr("填入答案")),
                     );
             }
             header = header.child(
@@ -631,7 +644,11 @@ impl Desk {
                     s.submit_lesson(Some(if done { ":reset" } else { ":retry" }), w, c)
                 })
                 .child(glyph("rotate-ccw", 14., MUTED))
-                .child(if done { "重做本题" } else { "重试" }),
+                .child(if done {
+                    tr("重做本题")
+                } else {
+                    tr("重试")
+                }),
             );
         } else {
             let sample = &l.document.examples[0];
@@ -641,13 +658,13 @@ impl Desk {
                         s.fill_sample(sample.line, w, c)
                     })
                     .child(glyph("corner-down-left", 14., BLUE))
-                    .child("填入示例")
+                    .child(tr("填入示例"))
                     .tooltip(move |w, c| Tooltip::new(sample.line).build(w, c)),
                 )
                 .child(tool(
                     "examples",
                     "chevron-down",
-                    "选择示例或准备数据",
+                    tr("选择示例或准备数据"),
                     BLUE,
                     cx,
                     |s, _, _| s.learn.examples = !s.learn.examples,
@@ -656,8 +673,8 @@ impl Desk {
         header = header.child(divider().mx_1()).child(
             link("clear-lesson", MUTED, cx, Desk::clear_lesson)
                 .child(glyph("eraser", 14., MUTED))
-                .child("清屏")
-                .tooltip(|w, c| Tooltip::new("保留练习数据和输入历史 · Ctrl L").build(w, c)),
+                .child(tr("清屏"))
+                .tooltip(|w, c| Tooltip::new(tr("保留练习数据和输入历史 · Ctrl L")).build(w, c)),
         );
         let content = list(
             prompt.scroll.clone(),
@@ -707,9 +724,9 @@ impl Desk {
             .px_3()
             .border_t_1()
             .border_color(palette::rgb(EDGE))
-            .child(muted("↵ 执行"))
-            .child(muted("Tab 补全"))
-            .child(muted("↑ ↓ 历史"))
+            .child(muted(tr("↵ 执行")))
+            .child(muted(tr("Tab 补全")))
+            .child(muted(tr("↑ ↓ 历史")))
             .when_some(l.notice, |r, n| {
                 r.child(muted(n).text_color(palette::rgb(AMBER)))
             })
@@ -727,7 +744,7 @@ impl Desk {
                     s.submit_lesson(Some(":why"), w, c)
                 })
                 .child(mono(":why").text_color(palette::rgb(BLUE)))
-                .child("解释结果"),
+                .child(tr("解释结果")),
             );
         col()
             .relative()
@@ -760,7 +777,7 @@ impl Desk {
                 let line = text.trim_end_matches(['\r', '\n']);
                 if line.contains(['\r', '\n']) || line.len() > 2048 {
                     let _ = weak.update(c, |s, c| {
-                        s.learn.notice = Some("请一次粘贴一条命令，最多 2048 字节");
+                        s.learn.notice = Some(tr("请一次粘贴一条命令，最多 2048 字节"));
                         c.notify();
                     });
                     return true;

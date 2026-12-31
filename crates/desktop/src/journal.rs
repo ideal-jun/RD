@@ -1,5 +1,7 @@
 //! The view holds summaries and the active preview. Only the worker keeps full snapshots.
 use super::*;
+use desk_core::i18n::tr;
+use desk_core::tf;
 use desk_redis_client::Verification;
 use desk_session::{History, JournalRow};
 use desk_storage::WriteState;
@@ -28,7 +30,7 @@ pub struct Journal {
 }
 impl Journal {
     pub fn new(w: &mut Window, c: &mut Cx) -> Self {
-        let query = input("", "搜索 Key、操作或范围", false, w, c);
+        let query = input("", tr("搜索 Key、操作或范围"), false, w, c);
         c.subscribe(&query, |s, f, e: &InputEvent, c| {
             if s.journal.query == f && matches!(e, InputEvent::Change) {
                 s.journal.filter_rows(c);
@@ -155,28 +157,34 @@ impl Desk {
         }
         match r {
             Ok(v) => self.journal.check = Some(v),
-            Err(e) => self.journal.error = Some(format!("核对失败 · {e:#}")),
+            Err(e) => {
+                self.journal.error = Some(tf!("核对失败 · {e:#}", "Verification failed · {e:#}"))
+            }
         }
     }
     fn check_restore_target(&self, id: i64, c: &App) -> Result<()> {
-        ensure!(!self.locked, "生产环境只读，请先临时解锁");
-        let v = self.journal.check.as_ref().context("请先核对写入结果")?;
+        ensure!(!self.locked, tr("生产环境只读，请先临时解锁"));
+        let v = self
+            .journal
+            .check
+            .as_ref()
+            .context(tr("请先核对写入结果"))?;
         ensure!(
             self.tab == Tab::Journal && self.journal.selected == Some(id) && v.can_restore,
-            "请重新核对目标"
+            tr("请重新核对目标")
         );
         ensure!(
             !self
                 .all_pages()
                 .any(|p| p.key.as_ref() == Some(&v.key) && p.dirty(c)),
-            "目标 Key 有未保存草稿，请先处理草稿"
+            tr("目标 Key 有未保存草稿，请先处理草稿")
         );
         ensure!(
             self.pending.is_none()
                 && !self.journal.pending
                 && !self.tools.running()
                 && self.console.running.is_none(),
-            "请先等待当前操作结束"
+            tr("请先等待当前操作结束")
         );
         Ok(())
     }
@@ -213,12 +221,13 @@ impl Desk {
                 }
                 self.refresh_keys();
                 self.journal.selected = None;
-                Ok(format!(
+                Ok(tf!(
                     "已恢复「{}」的操作前状态",
+                    "Restored previous state of “{}”",
                     views::display_key(&key)
                 ))
             }
-            Err(e) => Err(format!("恢复未完成 · {e:#}")),
+            Err(e) => Err(tf!("恢复未完成 · {e:#}", "Restore incomplete · {e:#}")),
         };
         self.journal_request(Req::History);
         match result {

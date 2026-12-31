@@ -1,5 +1,7 @@
 use super::*;
 use chrono::{Local, NaiveDateTime};
+use desk_core::i18n::tr;
+use desk_core::tf;
 use std::time::Instant;
 
 #[derive(Clone, Copy)]
@@ -30,14 +32,14 @@ impl ExpiryClock {
     pub fn label(self) -> String {
         let s = self.seconds();
         match s {
-            -1 => "永久".into(),
-            -2 => "Key 已不存在".into(),
-            0 => "已到期 · 请刷新".into(),
-            1..=59 => format!("{s} 秒"),
+            -1 => tr("永久").into(),
+            -2 => tr("Key 已不存在").into(),
+            0 => tr("已到期 · 请刷新").into(),
+            1..=59 => tf!("{s} 秒", "{s} s"),
             _ => {
                 let clock = format!("{:02}:{:02}:{:02}", s / 3600 % 24, s / 60 % 60, s % 60);
                 if s >= 86400 {
-                    format!("{} 天 {clock}", s / 86400)
+                    tf!("{} 天 {clock}", "{}d {clock}", s / 86400)
                 } else {
                     clock
                 }
@@ -134,30 +136,33 @@ fn directory_pattern(prefix: &str) -> String {
 }
 fn target_timestamp(text: &str, now: i64) -> Result<i64> {
     let date = NaiveDateTime::parse_from_str(text.trim(), "%Y-%m-%d %H:%M:%S")
-        .context("请按 年-月-日 时:分:秒 输入本地时间")?;
+        .context(tr("请按 年-月-日 时:分:秒 输入本地时间"))?;
     let target = date
         .and_local_timezone(Local)
         .single()
-        .context("该本地时间不存在或不唯一")?;
+        .context(tr("该本地时间不存在或不唯一"))?;
     let seconds = target.timestamp() - now;
     ensure!(
         (1..=i32::MAX as i64).contains(&seconds),
-        "请选择未来的时间，且不超过 2147483647 秒"
+        tr("请选择未来的时间，且不超过 2147483647 秒")
     );
     Ok(target.timestamp())
 }
 pub fn database(value: &str) -> Result<u32> {
-    let db = value.trim().parse::<u32>().context("DB 编号应为非负整数")?;
-    ensure!(db <= i32::MAX as u32, "DB 编号过大");
+    let db = value
+        .trim()
+        .parse::<u32>()
+        .context(tr("DB 编号应为非负整数"))?;
+    ensure!(db <= i32::MAX as u32, tr("DB 编号过大"));
     Ok(db)
 }
 impl KeyDialog {
     fn edit(&self, cx: &App) -> Result<Edit> {
         let value = val(&self.input, cx);
         if self.action == MenuAction::Ttl {
-            let time = self.time.context("正在读取剩余时间，请稍后重试")?;
-            ensure!(time.ms != -2, "Key 已不存在");
-            let seconds = || create::parse_ttl(value.trim())?.context("请填写正整数秒数");
+            let time = self.time.context(tr("正在读取剩余时间，请稍后重试"))?;
+            ensure!(time.ms != -2, tr("Key 已不存在"));
+            let seconds = || create::parse_ttl(value.trim())?.context(tr("请填写正整数秒数"));
             return Ok(Edit::Expire(match self.mode {
                 TimeMode::After => Expiry::After(seconds()?),
                 TimeMode::Extend => Expiry::Extend(seconds()?),
@@ -168,13 +173,13 @@ impl KeyDialog {
         if let Some(field) = &self.db {
             let db = database(&val(field, cx))?;
             if db != self.source_db {
-                ensure!(!value.is_empty(), "请填写目标 Key 名称");
+                ensure!(!value.is_empty(), tr("请填写目标 Key 名称"));
                 return Ok(Edit::CopyToDb(value.into_bytes(), db));
             }
         }
         ensure!(
             !value.is_empty() && value.as_bytes() != self.key,
-            "请输入不同的目标 Key 名称"
+            tr("请输入不同的目标 Key 名称")
         );
         Ok(if self.action == MenuAction::Clone {
             Edit::CloneKey(value)
@@ -212,7 +217,7 @@ impl Desk {
             .ok()
             .filter(|s| !s.chars().any(char::is_control));
         match action {
-            Favorite(true) if text.is_none() => self.fail("目录名称含非文本字符，无法用于筛选"),
+            Favorite(true) if text.is_none() => self.fail(tr("目录名称含非文本字符，无法用于筛选")),
             Favorite(true) => self.favorite(Item::Folder(key)),
             Favorite(false) => self.favorite(Item::Key(key)),
             Transfer(folder) => {
@@ -243,7 +248,7 @@ impl Desk {
             Pin => self.pin_value(cx),
             Unpin => {
                 self.pinned = None;
-                self.note("已取消固定");
+                self.note(tr("已取消固定"));
             }
             Compare => self.compare_value(w, cx),
             Decode(mode) => self.preview_value(mode, w, cx),
@@ -251,13 +256,13 @@ impl Desk {
             Expand | Collapse => self.keys.expand_under(&key, action == Expand),
             CopyName | NewHere | Filter => {
                 let Some(text) = text else {
-                    self.fail("名称含二进制或控制字符，无法作为文本使用");
+                    self.fail(tr("名称含二进制或控制字符，无法作为文本使用"));
                     return;
                 };
                 match action {
                     CopyName => {
                         cx.write_to_clipboard(ClipboardItem::new_string(text.into()));
-                        self.note("已复制到剪贴板");
+                        self.note(tr("已复制到剪贴板"));
                     }
                     NewHere => self.intent(Intent::New(text.to_owned()), w, cx),
                     _ => {
@@ -268,7 +273,7 @@ impl Desk {
                     }
                 }
             }
-            _ if self.active.is_none() || self.locked => self.fail("请先连接并解锁只读会话"),
+            _ if self.active.is_none() || self.locked => self.fail(tr("请先连接并解锁只读会话")),
             Delete => {
                 let kind = self.key_kind(&key);
                 self.confirm = Some(Confirm::Save(Change::for_key(key, kind, Edit::Delete)));
@@ -300,7 +305,7 @@ impl Desk {
                 let source_db = self.active.as_ref().unwrap().db;
                 let db = (action == Clone && self.active.as_ref().unwrap().mode != Mode::Cluster)
                     .then(|| {
-                        let db = input(&source_db.to_string(), "目标 DB", false, w, cx);
+                        let db = input(&source_db.to_string(), tr("目标 DB"), false, w, cx);
                         cx.subscribe(&db, |s, _, event: &InputEvent, c| {
                             if matches!(event, InputEvent::Change) {
                                 if let Some(d) = &mut s.dialog {
@@ -343,10 +348,10 @@ impl Desk {
             if let Edit::RenameKey(name) | Edit::CloneKey(name) = &op {
                 ensure!(
                     self.page_for(name.as_bytes()).is_none(),
-                    "目标 Key 已在标签页中打开，请核对名称"
+                    tr("目标 Key 已在标签页中打开，请核对名称")
                 );
             }
-            ensure!(self.busy == 0, "请等待读取完成后再提交");
+            ensure!(self.busy == 0, tr("请等待读取完成后再提交"));
             Ok(op)
         });
         match edit {
@@ -390,7 +395,7 @@ impl Desk {
                 if self.search.filter.expiration != desk_redis_client::ExpirationFilter::Any {
                     self.refresh_keys();
                 }
-                self.note("已更新 TTL");
+                self.note(tr("已更新 TTL"));
             }
             Saved::Done => {
                 match m.action {
@@ -403,12 +408,13 @@ impl Desk {
                                 doc.key = to.into_bytes();
                             }
                         }
-                        self.note("已重命名 Key");
+                        self.note(tr("已重命名 Key"));
                     }
                     Edit::CopyToDb(to, db) => {
                         self.invalidate_db(db);
-                        self.note(format!(
+                        self.note(tf!(
                             "已复制到 DB {db} · {}，源数据未变",
+                            "Copied to DB {db} · {}. Source unchanged.",
                             String::from_utf8_lossy(&to)
                         ));
                         self.dialog = None;
@@ -417,11 +423,11 @@ impl Desk {
                     }
                     Edit::CloneKey(to) => {
                         self.open_key(to.into_bytes(), w, cx);
-                        self.note("已克隆服务器上的 Key");
+                        self.note(tr("已克隆服务器上的 Key"));
                     }
                     Edit::Delete => {
                         self.remove_deleted_key(&key, w, cx);
-                        self.note("已删除 Key");
+                        self.note(tr("已删除 Key"));
                     }
                     _ => return,
                 }
@@ -431,7 +437,7 @@ impl Desk {
                 self.keys.remove(&key);
                 self.tools.selected.remove(&key);
                 self.received_ttl(&key, -2);
-                self.fail("Key 已不存在，未执行操作，已保留打开的草稿");
+                self.fail(tr("Key 已不存在，未执行操作，已保留打开的草稿"));
             }
             Saved::Conflict(msg) => {
                 if let Some(dialog) = &mut self.dialog {

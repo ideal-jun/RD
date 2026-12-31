@@ -1,4 +1,6 @@
 use super::*;
+use desk_core::i18n::tr;
+use desk_core::tf;
 use desk_storage::{now_ms, same_connection};
 
 #[derive(Clone, Copy, PartialEq)]
@@ -16,7 +18,7 @@ pub struct Shelf {
 }
 impl Shelf {
     pub fn new(w: &mut Window, c: &mut Cx) -> Self {
-        let filter = input("", "搜索名称或命令", false, w, c);
+        let filter = input("", tr("搜索名称或命令"), false, w, c);
         c.subscribe(&filter, |_, _, event: &InputEvent, c| {
             if matches!(event, InputEvent::Change) {
                 c.notify()
@@ -77,7 +79,10 @@ impl Desk {
                         .chain(ws.other_dbs.iter().map(|(&i, v)| (i, v)))
                     {
                         if let Err(e) = db.save_db_library(config, index, &view.shelf.library) {
-                            failure = Some(format!("无法保存收藏与历史 · {e}"));
+                            failure = Some(tf!(
+                                "无法保存收藏与历史 · {e}",
+                                "Cannot save favorites and history · {e}"
+                            ));
                         }
                     }
                 }
@@ -117,7 +122,10 @@ impl Desk {
         if let Some(store) = &self.store {
             match store.profile_states() {
                 Ok(states) => self.states = states,
-                Err(e) => self.storage_error = Some(format!("无法读取工作区 · {e}")),
+                Err(e) => {
+                    self.storage_error =
+                        Some(tf!("无法读取工作区 · {e}", "Cannot load workspace · {e}"))
+                }
             }
         }
     }
@@ -132,7 +140,10 @@ impl Desk {
         if let Some(store) = &self.store
             && let Err(e) = store.set_profile_state(id, state)
         {
-            self.storage_error = Some(format!("无法保存连接状态 · {e}"));
+            self.storage_error = Some(tf!(
+                "无法保存连接状态 · {e}",
+                "Cannot save connection state · {e}"
+            ));
             return;
         }
         self.states.insert(id.to_owned(), state);
@@ -161,7 +172,12 @@ impl Desk {
         {
             match store.library(p) {
                 Ok(lib) => self.shelf.library = lib,
-                Err(e) => self.storage_error = Some(format!("无法读取收藏与历史 · {e}")),
+                Err(e) => {
+                    self.storage_error = Some(tf!(
+                        "无法读取收藏与历史 · {e}",
+                        "Cannot load favorites and history · {e}"
+                    ))
+                }
             }
         }
     }
@@ -169,7 +185,7 @@ impl Desk {
         if let (Some(db), Some(p), Some(a)) = (&self.store, self.saved_profile(), &self.active)
             && let Err(e) = db.save_db_library(p, a.db, &self.shelf.library)
         {
-            self.storage_error = Some(format!("工作区未保存 · {e}"));
+            self.storage_error = Some(tf!("工作区未保存 · {e}", "Workspace not saved · {e}"));
         }
     }
     pub fn record(&mut self, item: Item) {
@@ -180,9 +196,9 @@ impl Desk {
         let added = self.shelf.library.toggle(item);
         self.persist_library();
         self.note(if added {
-            "已添加到收藏"
+            tr("已添加到收藏")
         } else {
-            "已取消收藏"
+            tr("已取消收藏")
         });
     }
     pub fn clear_recent(&mut self) {
@@ -190,7 +206,7 @@ impl Desk {
         self.shelf.library.searches.clear();
         self.console.recall = Default::default();
         self.persist_library();
-        self.note("已清空当前 DB 的历史记录");
+        self.note(tr("已清空当前 DB 的历史记录"));
     }
 }
 #[cfg(test)]

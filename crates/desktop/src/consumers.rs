@@ -1,6 +1,8 @@
 //! Stream management is local to one logical DB. Every mutation consumes
 //! an immutable snapshot of the selected rows, including their owners.
 use super::*;
+use desk_core::i18n::tr;
+use desk_core::tf;
 use desk_redis_client::{Settlement, StreamChange, StreamPage, StreamQuery};
 use std::collections::BTreeSet;
 
@@ -23,7 +25,7 @@ pub struct Consumers {
 }
 impl Consumers {
     pub fn new(w: &mut Window, c: &mut Cx) -> Self {
-        let key = input("", "输入完整的 Stream Key", false, w, c);
+        let key = input("", tr("输入完整的 Stream Key"), false, w, c);
         c.subscribe(&key, |s, field, ev: &InputEvent, c| {
             if s.consumers.key != field || s.tab != Tab::Messages || s.confirm.is_some() {
                 return;
@@ -46,8 +48,8 @@ impl Consumers {
         .detach();
         Self {
             key,
-            target: input("", "目标消费者", false, w, c),
-            seconds: input("60", "秒", false, w, c),
+            target: input("", tr("目标消费者"), false, w, c),
+            seconds: input("60", tr("秒"), false, w, c),
             page: None,
             back: vec![],
             selected: Default::default(),
@@ -82,16 +84,16 @@ impl Consumers {
         }
     }
     fn change(&self, db: u32, claim: bool, c: &App) -> Result<StreamChange> {
-        ensure!(self.matching(c), "请先查询当前 Key");
-        let page = self.page.as_ref().context("请先查询 Stream")?;
+        ensure!(self.matching(c), tr("请先查询当前 Key"));
+        let page = self.page.as_ref().context(tr("请先查询 Stream"))?;
         let action = if claim {
             let seconds = val(&self.seconds, c)
                 .trim()
                 .parse::<u64>()
-                .context("请输入非负整数秒数")?;
+                .context(tr("请输入非负整数秒数"))?;
             Settlement::Claim {
                 target: val(&self.target, c),
-                min_idle_ms: seconds.checked_mul(1000).context("秒数过大")?,
+                min_idle_ms: seconds.checked_mul(1000).context(tr("秒数过大"))?,
             }
         } else {
             Settlement::Ack
@@ -99,7 +101,7 @@ impl Consumers {
         let change = StreamChange {
             db,
             key: page.query.key.clone(),
-            group: page.query.group.clone().context("请选择消费组")?,
+            group: page.query.group.clone().context(tr("请选择消费组"))?,
             entries: self
                 .selected
                 .iter()
@@ -126,7 +128,7 @@ impl Desk {
     pub fn query_stream(&mut self, c: &App) {
         let key = self.consumers.key_bytes(c);
         if key.is_empty() && self.consumers.source.as_deref() != Some(&[]) {
-            self.consumers.error = Some("请输入 Stream Key".into());
+            self.consumers.error = Some(tr("请输入 Stream Key").into());
             return;
         }
         self.load_stream(StreamQuery {
@@ -223,7 +225,7 @@ impl Desk {
             return;
         }
         if self.locked {
-            self.consumers.error = Some("生产环境只读，请先从顶部临时解锁".into());
+            self.consumers.error = Some(tr("生产环境只读，请先从顶部临时解锁").into());
             return;
         }
         let Some(p) = &self.active else { return };
@@ -241,7 +243,7 @@ impl Desk {
             || self.consumers.running
             || self.locked
         {
-            self.fail("连接状态已变更，请刷新");
+            self.fail(tr("连接状态已变更，请刷新"));
             return;
         }
         self.consumers.claiming = matches!(m.action, Settlement::Claim { .. });
@@ -256,12 +258,15 @@ impl Desk {
         match result {
             Ok(n) => {
                 let what = if self.consumers.claiming {
-                    "重新分配"
+                    tr("重新分配")
                 } else {
-                    "确认"
+                    tr("确认")
                 };
                 let expected = self.consumers.selected.len();
-                self.consumers.result = Some(format!("已{what} {n} / {expected} 条"));
+                self.consumers.result = Some(tf!(
+                    "已{what} {n} / {expected} 条",
+                    "{what} · {n} / {expected}"
+                ));
                 if let Some(p) = &self.consumers.page {
                     let mut query = p.query.clone();
                     query.start = None;

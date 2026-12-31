@@ -1,5 +1,7 @@
 //! Pub/Sub is scoped to a Redis connection. Stream inspection lives in DatabaseView.
 use super::*;
+use desk_core::i18n::tr;
+use desk_core::tf;
 use desk_redis_client::{Packet, Publication, Subscription, Topic};
 use gpui_kit::component::input::TextareaState;
 
@@ -74,7 +76,7 @@ pub struct Messages {
 }
 impl Messages {
     pub fn new(uid: u64, w: &mut Window, c: &mut Cx) -> Self {
-        let topic = input("", "输入频道名称或模式", false, w, c);
+        let topic = input("", tr("输入频道名称或模式"), false, w, c);
         c.subscribe_in(&topic, w, move |s, field, event: &InputEvent, w, c| {
             if s.uid == uid
                 && s.messages.topic == *field
@@ -87,7 +89,7 @@ impl Messages {
             }
         })
         .detach();
-        let filter = input("", "筛选频道或消息内容", false, w, c);
+        let filter = input("", tr("筛选频道或消息内容"), false, w, c);
         c.subscribe_in(&filter, w, move |s, field, event: &InputEvent, w, c| {
             if s.uid == uid && s.messages.filter == *field && matches!(event, InputEvent::Change) {
                 s.messages.scroll = UniformListScrollHandle::new();
@@ -97,10 +99,11 @@ impl Messages {
         })
         .detach();
         let body = c.new(|cx| {
+            crate::language::watch_hint!(cx, w, TextareaState);
             TextareaState::new(w, cx)
                 .rows(4)
                 .soft_wrap(true)
-                .placeholder("消息内容，支持多行文本和 JSON")
+                .placeholder(tr("消息内容，支持多行文本和 JSON"))
         });
         Self {
             stream: false,
@@ -108,7 +111,7 @@ impl Messages {
             topic,
             filter,
             body,
-            publish_to: input("", "目标频道", false, w, c),
+            publish_to: input("", tr("目标频道"), false, w, c),
             editor: value_editor(w, c),
             subscription: None,
             pending: false,
@@ -221,7 +224,7 @@ impl Messages {
         if closed {
             self.subscription = None;
             self.paused = false;
-            self.error = Some("订阅连接已断开，请重新订阅".into());
+            self.error = Some(tr("订阅连接已断开，请重新订阅").into());
         }
         c.notify();
     }
@@ -230,7 +233,7 @@ impl Desk {
     pub fn message_request(&mut self, r: Req) -> Result<()> {
         ensure!(
             self.active.is_some() && self.db_picker.is_none() && !self.connecting,
-            "请等待连接或切库完成"
+            tr("请等待连接或切库完成")
         );
         self.worker.send(r, None)?;
         self.busy += 1;
@@ -239,7 +242,7 @@ impl Desk {
     pub fn subscribe_topic(&mut self, w: &mut Window, c: &mut Cx) {
         let name = val(&self.messages.topic, c);
         if name.trim().is_empty() {
-            self.messages.error = Some("请输入频道名称或模式".into());
+            self.messages.error = Some(tr("请输入频道名称或模式").into());
             return;
         }
         let topic = Topic {
@@ -337,7 +340,7 @@ impl Desk {
         }
         self.messages.receipt = None;
         if self.locked {
-            self.messages.error = Some("生产环境只读，请先从顶部临时解锁".into());
+            self.messages.error = Some(tr("生产环境只读，请先从顶部临时解锁").into());
             return;
         }
         let message = Publication {
@@ -362,10 +365,19 @@ impl Desk {
         self.messages.pending = false;
         match result {
             Ok(n) => {
-                self.messages.receipt = Some(format!("已发布 · Redis 返回 {n} 个接收者"));
-                self.note(format!("发布成功 · Redis 返回 {n} 个接收者"));
+                self.messages.receipt = Some(tf!(
+                    "已发布 · Redis 返回 {n} 个接收者",
+                    "Published · {n} recipients"
+                ));
+                self.note(tf!(
+                    "发布成功 · Redis 返回 {n} 个接收者",
+                    "Published · Redis reported {n} recipients"
+                ));
             }
-            Err(e) => self.messages.error = Some(format!("发布未获确认 · {e:#}")),
+            Err(e) => {
+                self.messages.error =
+                    Some(tf!("发布未获确认 · {e:#}", "Publish unconfirmed · {e:#}"))
+            }
         }
     }
 }

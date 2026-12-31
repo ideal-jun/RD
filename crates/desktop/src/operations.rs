@@ -1,5 +1,7 @@
 //! Key samples follow their DB. Client lists describe the entire node.
 use super::*;
+use desk_core::i18n::tr;
+use desk_core::tf;
 use desk_redis_client::{Peer, PeerList, Survey, SurveyOptions, SurveyProgress};
 use std::sync::Arc;
 #[derive(Clone, Copy, PartialEq)]
@@ -52,10 +54,10 @@ impl Drop for Analysis {
 impl Analysis {
     pub fn new(w: &mut Window, c: &mut Cx) -> Self {
         Self {
-            pattern: input("*", "全部 Key", false, w, c),
+            pattern: input("*", tr("全部 Key"), false, w, c),
             min_kib: input("1024", "KiB", false, w, c),
-            members: input("10000", "元素数", false, w, c),
-            limit: input("10000", "上限", false, w, c),
+            members: input("10000", tr("元素数"), false, w, c),
+            limit: input("10000", tr("上限"), false, w, c),
             progress: None,
             running_options: None,
             report: None,
@@ -86,18 +88,18 @@ impl Analysis {
         let min = val(&self.min_kib, c)
             .trim()
             .parse::<u64>()
-            .context("内存阈值应为非负整数")?;
+            .context(tr("内存阈值应为非负整数"))?;
         let o = SurveyOptions {
             pattern: val(&self.pattern, c),
-            min_bytes: min.checked_mul(1024).context("内存阈值过大")?,
+            min_bytes: min.checked_mul(1024).context(tr("内存阈值过大"))?,
             min_members: val(&self.members, c)
                 .trim()
                 .parse()
-                .context("元素阈值应为非负整数")?,
+                .context(tr("元素阈值应为非负整数"))?,
             limit: val(&self.limit, c)
                 .trim()
                 .parse()
-                .context("扫描上限应为正整数")?,
+                .context(tr("扫描上限应为正整数"))?,
         };
         o.validate()?;
         Ok(o)
@@ -129,7 +131,7 @@ impl Analysis {
 }
 impl Operations {
     pub fn new(uid: u64, w: &mut Window, c: &mut Cx) -> Self {
-        let filter = input("", "搜索地址、用户、名称、命令或节点", false, w, c);
+        let filter = input("", tr("搜索地址、用户、名称、命令或节点"), false, w, c);
         c.subscribe(&filter, move |d, field, ev: &InputEvent, c| {
             if d.uid == uid && d.ops.filter == field && matches!(ev, InputEvent::Change) {
                 d.ops.client_scroll = UniformListScrollHandle::new();
@@ -267,9 +269,10 @@ impl Desk {
     pub fn finish_survey(&mut self, result: Result<Box<Survey>>) {
         self.analysis.finish(result);
         if let Some(report) = &self.analysis.report {
-            self.note(format!(
+            self.note(tf!(
                 "{} · 检查 {} 个 Key，命中 {} 个",
-                report.partial.unwrap_or("检测完成"),
+                "{} · {} scanned, {} matched",
+                report.partial.unwrap_or(tr("检测完成")),
                 report.scanned,
                 report.hits
             ));
@@ -320,7 +323,7 @@ impl Desk {
         match result {
             Ok(id) => {
                 self.ops.selected = None;
-                self.note(format!("已断开客户端 #{id}"));
+                self.note(tf!("已断开客户端 #{id}", "Disconnected client #{id}"));
             }
             Err(e) => self.ops.client_error = format!("{e:#}"),
         }

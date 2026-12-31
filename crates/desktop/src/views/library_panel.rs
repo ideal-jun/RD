@@ -1,6 +1,8 @@
 use super::navigation::display_key;
 use super::*;
 use crate::{library::Section, palette::Choice};
+use desk_core::i18n::tr;
+use desk_core::tf;
 
 fn metadata(item: &Item) -> (&'static str, u32, String) {
     match item {
@@ -24,7 +26,7 @@ impl Desk {
             .border_1()
             .border_color(palette::rgb(LINE))
             .on_mouse_down(MouseButton::Left, |_, _, c| c.stop_propagation())
-            .child(muted("外观主题").ml_2().mt_1());
+            .child(muted(tr("外观主题")).ml_2().mt_1());
         for choice in [Choice::Dark, Choice::Light, Choice::System] {
             let on = choice == self.theme;
             let tint = if on { BLUE } else { MUTED };
@@ -87,9 +89,9 @@ impl Desk {
             .gap_1()
             .flex_shrink_0();
         for (section, name, icon) in [
-            (Section::Keys, "全部", "database"),
-            (Section::Favorites, "收藏", "star"),
-            (Section::Recent, "历史", "rotate-ccw-clock"),
+            (Section::Keys, tr("全部"), "database"),
+            (Section::Favorites, tr("收藏"), "star"),
+            (Section::Recent, tr("历史"), "rotate-ccw-clock"),
         ] {
             let on = self.shelf.section == section;
             let color = if on { BLUE } else { MUTED };
@@ -114,7 +116,7 @@ impl Desk {
     }
     fn open_saved_item(&mut self, item: Item, w: &mut Window, c: &mut Cx) {
         if self.active.is_none() {
-            self.fail("请先连接");
+            self.fail(tr("请先连接"));
             return;
         }
         match item {
@@ -127,7 +129,7 @@ impl Desk {
                 self.tab = Tab::Console;
                 self.console.recall.reset();
                 self.fill_command(line, w, c);
-                self.note("已填入命令，按 Enter 执行");
+                self.note(tr("已填入命令，按 Enter 执行"));
             }
         }
     }
@@ -141,7 +143,10 @@ impl Desk {
             lib.favorites.iter().map(|x| (x, None)).collect()
         };
         let mut filters = row().gap_1().flex_shrink_0().px_3().py_2();
-        for (i, name) in ["全部", "Key", "目录", "命令"].into_iter().enumerate() {
+        for (i, name) in [tr("全部"), "Key", tr("目录"), tr("命令")]
+            .into_iter()
+            .enumerate()
+        {
             let on = self.shelf.kind == i;
             filters = filters.child(
                 clickable(format!("library-type-{i}"), c, move |d, _, _| {
@@ -182,8 +187,8 @@ impl Desk {
             let is_star = lib.favorites.contains(item);
             let info = match item {
                 Item::Key(_) => "Key",
-                Item::Folder(_) => "目录",
-                Item::Query(_) => "命令 · 点击回填",
+                Item::Folder(_) => tr("目录"),
+                Item::Query(_) => tr("命令 · 点击回填"),
             };
             let when = time
                 .and_then(chrono::DateTime::from_timestamp_millis)
@@ -239,9 +244,9 @@ impl Desk {
                         ))
                         .tooltip(move |w, c| {
                             Tooltip::new(if is_star {
-                                "取消收藏"
+                                tr("取消收藏")
                             } else {
-                                "添加收藏"
+                                tr("添加收藏")
                             })
                             .build(w, c)
                         }),
@@ -255,18 +260,18 @@ impl Desk {
                             .size(px(20.))
                             .justify_center()
                             .child(glyph("x", 13., MUTED))
-                            .tooltip(|w, c| Tooltip::new("移除此条记录").build(w, c)),
+                            .tooltip(|w, c| Tooltip::new(tr("移除此条记录")).build(w, c)),
                         )
                     }),
             );
         }
         if count == 0 {
             let hint = if !query.is_empty() || self.shelf.kind != 0 {
-                "没有匹配的记录"
+                tr("没有匹配的记录")
             } else if recent {
-                "打开 Key 或执行常用查询后，会在这里显示最近记录。"
+                tr("打开 Key 或执行常用查询后，会在这里显示最近记录。")
             } else {
-                "点击 Key 旁的星标，或右键收藏目录。也可在控制台收藏常用查询。"
+                tr("点击 Key 旁的星标，或右键收藏目录。也可在控制台收藏常用查询。")
             };
             list = list.child(
                 col()
@@ -302,12 +307,13 @@ impl Desk {
                     .border_t_1()
                     .border_color(palette::rgb(EDGE))
                     .child(
-                        muted(format!(
+                        muted(tf!(
                             "{count} 项  ·  {}",
+                            "{count} items  ·  {}",
                             if persistent {
-                                "保存在本机"
+                                tr("保存在本机")
                             } else {
-                                "仅本次连接"
+                                tr("仅本次连接")
                             }
                         ))
                         .text_size(px(11.))
@@ -318,7 +324,7 @@ impl Desk {
                         r.child(tool(
                             "forget-all",
                             "trash",
-                            "清空此连接的历史记录",
+                            tr("清空此连接的历史记录"),
                             MUTED,
                             c,
                             |s, _, _| s.confirm = Some(Confirm::ClearHistory),
@@ -337,9 +343,9 @@ impl Desk {
             id,
             if yes { "star-fill" } else { "star" },
             if yes {
-                "取消收藏"
+                tr("取消收藏")
             } else {
-                "添加到收藏"
+                tr("添加到收藏")
             },
             if yes { AMBER } else { MUTED },
             c,

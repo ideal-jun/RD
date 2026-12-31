@@ -2,6 +2,8 @@
 use super::*;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use desk_core::Risk;
+use desk_core::i18n::tr;
+use desk_core::tf;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashSet,
@@ -95,51 +97,70 @@ pub struct Archive {
 }
 impl Archive {
     pub fn read(path: &Path) -> Result<Self> {
-        ensure!(path.is_file(), "请选择普通文件");
-        let file = std::fs::File::open(path).context("无法打开导入文件")?;
+        ensure!(path.is_file(), tr("请选择普通文件"));
+        let file = std::fs::File::open(path).context(tr("无法打开导入文件"))?;
         let metadata = file.metadata()?;
-        ensure!(metadata.is_file(), "请选择普通文件");
+        ensure!(metadata.is_file(), tr("请选择普通文件"));
         ensure!(
             metadata.len() <= LIMIT as u64,
-            "导入文件超过 64 MiB，请分批导入"
+            tr("导入文件超过 64 MiB，请分批导入")
         );
         let mut bytes = Vec::new();
         file.take(LIMIT as u64 + 1).read_to_end(&mut bytes)?;
-        ensure!(bytes.len() <= LIMIT, "导入文件超过 64 MiB，请分批导入");
-        let data: Self = serde_json::from_slice(&bytes).context("请选择 RD 导出的 JSON 备份")?;
-        ensure!(data.format == FORMAT, "不支持此备份版本");
+        ensure!(bytes.len() <= LIMIT, tr("导入文件超过 64 MiB，请分批导入"));
+        let data: Self =
+            serde_json::from_slice(&bytes).context(tr("请选择 RD 导出的 JSON 备份"))?;
+        ensure!(data.format == FORMAT, tr("不支持此备份版本"));
         ensure!(
             (1..=MAX_KEYS).contains(&data.entries.len()),
-            "备份需包含 1 到 100000 个 Key"
+            tr("备份需包含 1 到 100000 个 Key")
         );
         let mut seen = HashSet::new();
         for (i, record) in data.entries.iter().enumerate() {
             let key = record
                 .key
                 .bytes()
-                .with_context(|| format!("第 {} 项名称无效", i + 1))?;
-            ensure!(seen.insert(key), "第 {} 项的 Key 重复，未导入", i + 1);
-            let raw = STANDARD
-                .decode(&record.dump_base64)
-                .with_context(|| format!("第 {} 项的内容编码无效", i + 1))?;
-            ensure!(raw.len() >= 11, "第 {} 项不是完整的 Redis 序列化值", i + 1);
+                .with_context(|| tf!("第 {} 项名称无效", "Invalid name at item {}", i + 1))?;
+            ensure!(
+                seen.insert(key),
+                tf!(
+                    "第 {} 项的 Key 重复，未导入",
+                    "Duplicate key at item {}. Import canceled.",
+                    i + 1
+                )
+            );
+            let raw = STANDARD.decode(&record.dump_base64).with_context(|| {
+                tf!(
+                    "第 {} 项的内容编码无效",
+                    "Invalid encoding at item {}",
+                    i + 1
+                )
+            })?;
+            ensure!(
+                raw.len() >= 11,
+                tf!(
+                    "第 {} 项不是完整的 Redis 序列化值",
+                    "Incomplete Redis serialization at item {}",
+                    i + 1
+                )
+            );
             ensure!(
                 record.expires_at_ms.is_none_or(|v| v <= i64::MAX as u64),
-                "无效的过期时间"
+                tr("无效的过期时间")
             );
         }
         Ok(data)
     }
     fn write(&self, path: &Path) -> Result<()> {
-        ensure!(!self.entries.is_empty(), "没有可导出的 Key，未创建文件");
+        ensure!(!self.entries.is_empty(), tr("没有可导出的 Key，未创建文件"));
         let bytes = serde_json::to_vec_pretty(self)?;
-        ensure!(bytes.len() <= LIMIT, "备份超过 64 MiB，请分批导出");
+        ensure!(bytes.len() <= LIMIT, tr("备份超过 64 MiB，请分批导出"));
         // Commit the complete file only, without overwriting a concurrent save.
-        let mut file = tempfile::NamedTempFile::new_in(path.parent().context("保存路径无效")?)?;
+        let mut file = tempfile::NamedTempFile::new_in(path.parent().context(tr("保存路径无效"))?)?;
         file.write_all(&bytes)?;
         file.as_file().sync_all()?;
         file.persist_noclobber(path)
-            .context("保存失败，请检查目录权限并使用未占用的文件名")?;
+            .context(tr("保存失败，请检查目录权限并使用未占用的文件名"))?;
         Ok(())
     }
     pub fn count(&self) -> usize {
@@ -227,11 +248,18 @@ impl Client {
         let Some(bytes) = bytes.filter(|_| ttl != -2) else {
             return Ok(None);
         };
-        ensure!(bytes.len() <= LIMIT * 3 / 4, "单个 Key 超过备份大小限制");
+        ensure!(
+            bytes.len() <= LIMIT * 3 / 4,
+            tr("单个 Key 超过备份大小限制")
+        );
         let expires_at_ms = if ttl < 0 {
             None
         } else {
-            Some(now_ms()?.checked_add(ttl as u64).context("过期时间过长")?)
+            Some(
+                now_ms()?
+                    .checked_add(ttl as u64)
+                    .context(tr("过期时间过长"))?,
+            )
         };
         Ok(Some(Record {
             key: Name::encode(key),
@@ -246,7 +274,7 @@ impl Client {
         let ttl = if let Some(deadline) = record.expires_at_ms {
             let left = deadline.saturating_sub(now_ms()?);
             if left == 0 {
-                return Ok(Outcome::Skipped("已过期".into()));
+                return Ok(Outcome::Skipped(tr("已过期").into()));
             }
             left
         } else {
@@ -261,7 +289,7 @@ impl Client {
             .await
         {
             Ok(()) => Ok(Outcome::Imported),
-            Err(e) if e.code() == Some("BUSYKEY") => Ok(Outcome::Skipped("目标已存在".into())),
+            Err(e) if e.code() == Some("BUSYKEY") => Ok(Outcome::Skipped(tr("目标已存在").into())),
             Err(e) => Err(e.into()),
         }
     }
@@ -287,33 +315,36 @@ impl Client {
             Saved::Done => Outcome::Deleted,
             Saved::Ttl(ms) => Outcome::Ttl(ms),
             Saved::Conflict(msg) => Outcome::Skipped(msg),
-            Saved::Missing => Outcome::Skipped("Key 已不存在".into()),
-            _ => bail!("未预期的写入结果"),
+            Saved::Missing => Outcome::Skipped(tr("Key 已不存在").into()),
+            _ => bail!(tr("未预期的写入结果")),
         })
     }
     pub async fn bulk(&mut self, op: Operation, progress: &Progress) -> Result<Report> {
         let total = op.count();
-        ensure!(total > 0, "请选择 Key");
+        ensure!(total > 0, tr("请选择 Key"));
         if let Operation::CopyToDb(_, db) = &op {
             ensure!(
                 self.p.mode != desk_core::Mode::Cluster
                     && *db != self.p.db
                     && *db <= i32::MAX as u32,
-                "请选择同一实例的其他 DB"
+                tr("请选择同一实例的其他 DB")
             );
         }
         if let Operation::Export(_, path) = &op {
-            ensure!(total <= MAX_KEYS, "每份备份最多 100000 项");
-            ensure!(!path.try_exists()?, "目标文件已存在，请更换文件名");
+            ensure!(total <= MAX_KEYS, tr("每份备份最多 100000 项"));
+            ensure!(!path.try_exists()?, tr("目标文件已存在，请更换文件名"));
         }
         if let Operation::Import(_, prefix) = &op {
             ensure!(
                 prefix.len().saturating_mul(total) <= LIMIT,
-                "目标前缀总长度过大，请缩短或分批导入"
+                tr("目标前缀总长度过大，请缩短或分批导入")
             );
         }
         if let Operation::Ttl(_, Some(seconds)) = &op {
-            ensure!((1..=i32::MAX as u64).contains(seconds), "无效的过期时间");
+            ensure!(
+                (1..=i32::MAX as u64).contains(seconds),
+                tr("无效的过期时间")
+            );
         }
         let mut archive = Archive {
             format: FORMAT.into(),
@@ -344,11 +375,11 @@ impl Client {
                     let result = match self.snapshot(key).await {
                         Ok(Some(record)) => {
                             size += record.dump_base64.len() + key.len();
-                            ensure!(size <= LIMIT, "备份超过 64 MiB，未创建文件，请分批导出");
+                            ensure!(size <= LIMIT, tr("备份超过 64 MiB，未创建文件，请分批导出"));
                             archive.entries.push(record);
                             Ok(Outcome::Exported)
                         }
-                        Ok(None) => Ok(Outcome::Skipped("Key 已不存在".into())),
+                        Ok(None) => Ok(Outcome::Skipped(tr("Key 已不存在").into())),
                         Err(e) => Err(e),
                     };
                     (key.clone(), result)
@@ -388,7 +419,10 @@ impl Client {
             report.uncertain |= offline || result.as_ref().is_err_and(uncertain);
             let outcome = result.unwrap_or_else(|e| {
                 if offline {
-                    Outcome::Failed(format!("连接异常，已停止后续操作。请核对结果 · {e:#}"))
+                    Outcome::Failed(tf!(
+                        "连接异常，已停止后续操作。请核对结果 · {e:#}",
+                        "Connection error. Stopped. Verify the result · {e:#}"
+                    ))
                 } else {
                     Outcome::Failed(format!("{e:#}"))
                 }
@@ -397,14 +431,14 @@ impl Client {
             progress.processed.store(i + 1, Ordering::Relaxed);
             if offline {
                 if matches!(op, Operation::Export(..)) {
-                    bail!("连接异常，导出中止，未创建文件");
+                    bail!(tr("连接异常，导出中止，未创建文件"));
                 }
                 break;
             }
         }
         if let Operation::Export(_, path) = op {
             if report.items.len() < total {
-                bail!("已取消导出，未创建文件");
+                bail!(tr("已取消导出，未创建文件"));
             }
             if !archive.entries.is_empty() {
                 report.file = Some(path.clone());

@@ -1,5 +1,7 @@
 //! The home page and the title bar share one catalog and the same open action.
 use super::*;
+use desk_core::i18n::tr;
+use desk_core::tf;
 
 fn connection_matches(p: &Profile, query: &str) -> bool {
     query.is_empty()
@@ -13,7 +15,10 @@ fn database_label(current: u32, default_db: u32, compact: bool) -> String {
     if current == default_db || compact {
         format!("DB {current}")
     } else {
-        format!("当前 DB {current}   ·   默认 DB {default_db}")
+        tf!(
+            "当前 DB {current}   ·   默认 DB {default_db}",
+            "DB {current}   ·   Default DB {default_db}"
+        )
     }
 }
 
@@ -31,10 +36,10 @@ impl Entry<'_> {
     }
     fn status(&self) -> (u32, &'static str) {
         match self.session {
-            Some(ws) if ws.active.is_some() => (GREEN, "已连接"),
-            Some(ws) if ws.connecting => (AMBER, "连接中"),
-            Some(_) => (RED, "连接失败"),
-            None => (MUTED, "未连接"),
+            Some(ws) if ws.active.is_some() => (GREEN, tr("已连接")),
+            Some(ws) if ws.connecting => (AMBER, tr("连接中")),
+            Some(_) => (RED, tr("连接失败")),
+            None => (MUTED, tr("未连接")),
         }
     }
     fn sort_key(&self) -> (u8, bool, std::cmp::Reverse<i64>) {
@@ -101,7 +106,7 @@ fn catalog<'a>(
 fn new_connection(s: &mut Desk, w: &mut Window, c: &mut Cx) {
     s.show_settings(
         Profile {
-            name: "新连接".into(),
+            name: tr("新连接").into(),
             ..Profile::local()
         },
         w,
@@ -138,7 +143,7 @@ impl Desk {
     }
     pub(crate) fn request_remove(&mut self, id: &str, w: &mut Window, c: &mut Cx) {
         if self.catalog_pending.is_some() {
-            self.fail("正在更新连接配置，请稍候");
+            self.fail(tr("正在更新连接配置，请稍候"));
             return;
         }
         if let Some(saved) = self.profiles.iter().find(|p| p.id == id) {
@@ -147,7 +152,7 @@ impl Desk {
         }
     }
     pub(crate) fn connection_search(w: &mut Window, cx: &mut Cx) -> Field {
-        let field = input("", "搜索连接名或地址", false, w, cx);
+        let field = input("", tr("搜索连接名或地址"), false, w, cx);
         cx.subscribe_in(&field, w, |s, _, e: &InputEvent, w, c| {
             if s.confirm.is_some() || (!s.connection_menu && s.tab != Tab::Home) {
                 return;
@@ -216,8 +221,9 @@ impl Desk {
         let tint = if p.production { RED } else { tint };
         let stale =
             !desk_storage::same_target(p, entry.config) || p.production != entry.config.production;
-        let mut detail = format!(
+        let mut detail = tf!(
             "{} · {} · {}\n{}\n默认 DB {}",
+            "{} · {} · {}\n{}\nDefault DB {}",
             p.name,
             status,
             p.mode.label(),
@@ -225,24 +231,27 @@ impl Desk {
             entry.config.db
         );
         if active.is_some() {
-            detail.push_str(&format!(" · 当前 DB {db}"));
+            detail.push_str(&tf!(" · 当前 DB {db}", " · Current DB {db}"));
         }
         if let Some(dt) = chrono::DateTime::from_timestamp_millis(entry.state.opened)
             .filter(|_| entry.state.opened > 0)
         {
-            detail.push_str(&format!(
+            detail.push_str(&tf!(
                 "\n最近连接  {}",
+                "\nLast opened  {}",
                 dt.with_timezone(&chrono::Local).format("%m-%d %H:%M")
             ));
         }
         if stale {
-            detail.push_str(&format!(
+            detail.push_str(&tf!(
                 "\n断开后重新打开将使用 {} · DB {}",
-                entry.config.address, entry.config.db
+                "\nReconnect to {} · DB {}",
+                entry.config.address,
+                entry.config.db
             ));
         }
         if dirty {
-            detail.push_str("\n有未保存的草稿");
+            detail.push_str(tr("\n有未保存的草稿"));
         }
         let mut summary = p.address.split(',').next().unwrap_or_default().to_string();
         if !compact {
@@ -257,7 +266,7 @@ impl Desk {
                 summary.push_str("   ·   TLS");
             }
             if entry.temporary {
-                summary.push_str("   ·   临时");
+                summary.push_str(tr("   ·   临时"));
             }
         }
         let profile = entry.config.clone();
@@ -300,13 +309,13 @@ impl Desk {
                                 .text_size(px(if compact { 13. } else { 15. }))
                                 .truncate(),
                         )
-                        .when(p.production, |r| r.child(badge("生产", RED)))
-                        .when(stale, |r| r.child(badge("待重连", AMBER)))
+                        .when(p.production, |r| r.child(badge(tr("生产"), RED)))
+                        .when(stale, |r| r.child(badge(tr("待重连"), AMBER)))
                         .when(dirty, |r| {
                             if compact {
                                 r.child(dot(AMBER))
                             } else {
-                                r.child(badge("有草稿", AMBER))
+                                r.child(badge(tr("有草稿"), AMBER))
                             }
                         }),
                 )
@@ -368,9 +377,9 @@ impl Desk {
                 format!("disconnect-{uid}"),
                 if online { "power" } else { "x" },
                 if online {
-                    "断开连接"
+                    tr("断开连接")
                 } else {
-                    "关闭此连接"
+                    tr("关闭此连接")
                 },
                 MUTED,
                 cx,
@@ -382,9 +391,9 @@ impl Desk {
                 format!("star-{id}"),
                 if favorite { "star-fill" } else { "star" },
                 if favorite {
-                    "取消收藏"
+                    tr("取消收藏")
                 } else {
-                    "收藏连接"
+                    tr("收藏连接")
                 },
                 if favorite { AMBER } else { MUTED },
                 cx,
@@ -394,7 +403,7 @@ impl Desk {
         card = card.child(card_action(
             format!("edit-{}", p.id),
             "pencil",
-            "编辑连接",
+            tr("编辑连接"),
             MUTED,
             cx,
             move |s, w, c| {
@@ -409,7 +418,7 @@ impl Desk {
             card = card.child(card_action(
                 format!("remove-{id}"),
                 "trash",
-                "删除配置",
+                tr("删除配置"),
                 MUTED,
                 cx,
                 move |s, w, c| s.request_remove(&id, w, c),
@@ -425,7 +434,7 @@ impl Desk {
             .h(px(35.))
             .px(px(14.))
             .child(glyph("plus", 15., 0xffffff))
-            .child("新建连接");
+            .child(tr("新建连接"));
         if empty {
             return col()
                 .size_full()
@@ -440,16 +449,16 @@ impl Desk {
                         .bg(palette::rgb(SELECT))
                         .child(glyph("server", 27., BLUE)),
                 )
-                .child(heading("添加第一个 Redis 连接").mt_2())
-                .child(muted("支持单实例、Sentinel 和 Cluster"))
+                .child(heading(tr("添加第一个 Redis 连接")).mt_2())
+                .child(muted(tr("支持单实例、Sentinel 和 Cluster")))
                 .child(create.mt_3());
         }
         let header = row()
             .gap_3()
             .mb(px(22.))
             .flex_shrink_0()
-            .child(heading("我的连接").text_size(px(23.)))
-            .child(muted(format!("{online} 个在线")))
+            .child(heading(tr("我的连接")).text_size(px(23.)))
+            .child(muted(tf!("{online} 个在线", "{online} online")))
             .child(spacer())
             .child(div().w(px(212.)).child(self.connection_input()))
             .child(create);
@@ -469,10 +478,10 @@ impl Desk {
                     .items_center()
                     .mt_8()
                     .gap_3()
-                    .child(muted("没有匹配的连接"))
+                    .child(muted(tr("没有匹配的连接")))
                     .child(btn(
                         "clear-connection-search",
-                        "清除筛选",
+                        tr("清除筛选"),
                         false,
                         cx,
                         |s, w, c| set(&s.connection_filter, "", w, c),
@@ -497,10 +506,14 @@ impl Desk {
             .justify_center()
             .gap_3()
             .child(glyph("loader-circle", 24., BLUE))
-            .child(heading(format!("正在连接 {}", preview(name, 35))))
+            .child(heading(tf!(
+                "正在连接 {}",
+                "Connecting to {}",
+                preview(name, 35)
+            )))
             .child(btn(
                 "cancel-connection",
-                "取消连接",
+                tr("取消连接"),
                 false,
                 cx,
                 |s, w, c| s.intent(Intent::Disconnect, w, c),
@@ -522,7 +535,7 @@ impl Desk {
             );
         }
         if entries.is_empty() {
-            list = list.child(muted("没有匹配的连接").p_3());
+            list = list.child(muted(tr("没有匹配的连接")).p_3());
         }
         let menu = col()
             .absolute()
@@ -553,7 +566,7 @@ impl Desk {
                     .px_2()
                     .hover(|r| r.bg(palette::rgb(CTRL)))
                     .child(glyph("house", 15., MUTED))
-                    .child("管理连接")
+                    .child(tr("管理连接"))
                     .child(spacer())
                     .child(glyph("arrow-right", 14., MUTED)),
             );

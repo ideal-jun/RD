@@ -1,5 +1,7 @@
 //! A serial command lane keeps UI actions, temporary unlocks and Redis state together.
 use anyhow::{Context, Result, bail, ensure};
+use desk_core::i18n::tr;
+use desk_core::tf;
 use desk_core::{Guard, Profile, Risk, Secrets, risk};
 use desk_redis_client::{Archive, KeyFilter, Operation, Progress, Report};
 use desk_redis_client::{
@@ -96,9 +98,9 @@ pub enum Event {
     Lost(String),
 }
 pub fn parse(line: &str) -> Result<Vec<String>> {
-    let parts = shlex::split(line).context("请检查命令引号")?;
-    ensure!(!parts.is_empty(), "请输入命令");
-    ensure!(!parts[0].contains(['\r', '\n', '\0']), "命令名称不合法");
+    let parts = shlex::split(line).context(tr("请检查命令引号"))?;
+    ensure!(!parts.is_empty(), tr("请输入命令"));
+    ensure!(!parts[0].contains(['\r', '\n', '\0']), tr("命令名称不合法"));
     Ok(parts)
 }
 pub fn command_risk(line: &str) -> Result<Risk> {
@@ -148,8 +150,9 @@ async fn run(
         }
         R::Test(p, s) => {
             let c = Client::open(p, s).await?;
-            return Ok(Event::Note(format!(
+            return Ok(Event::Note(tf!(
                 "连接成功 · {} {}",
+                "Connected · {} {}",
                 c.addresses().join(", "),
                 c.issues.join(" / ")
             )));
@@ -178,7 +181,7 @@ async fn run(
         }
         _ => {}
     }
-    let a = active.as_mut().context("请先建立连接")?;
+    let a = active.as_mut().context(tr("请先建立连接"))?;
     Ok(match req {
         R::Databases => Event::Databases(a.client.databases().await),
         R::SelectDb(db) => {
@@ -194,8 +197,9 @@ async fn run(
                     // SELECT might have reached the server. Drop this connection
                     // and resume on the last acknowledged DB, never replay writes.
                     a.guard.lock();
-                    Event::Lost(format!(
+                    Event::Lost(tf!(
                         "切库结果未知，正在重连 DB {} · {e:#}",
+                        "DB switch outcome unknown. Reconnecting to DB {} · {e:#}",
                         a.profile.db
                     ))
                 }
@@ -229,7 +233,7 @@ async fn run(
             a.guard.check(op.risk(), confirmed)?;
             if op.risk() != Risk::Read && a.profile.production && a.client.ping().await.is_err() {
                 a.guard.lock();
-                return Ok(Event::Lost("批量写入前连接中断，操作已取消".into()));
+                return Ok(Event::Lost(tr("批量写入前连接中断，操作已取消").into()));
             }
             Event::Finished(a.client.bulk(op, &progress).await?)
         }
@@ -242,7 +246,7 @@ async fn run(
             a.guard.check(m.risk(), confirmed)?;
             if a.profile.production && a.client.ping().await.is_err() {
                 a.guard.lock();
-                return Ok(Event::Lost("写入前连接中断，已取消写入".into()));
+                return Ok(Event::Lost(tr("写入前连接中断，已取消写入").into()));
             }
             Event::Saved(a.client.tracked_save(&m, trace).await?)
         }
@@ -255,14 +259,17 @@ async fn run(
             a.guard.check(level, confirmed)?;
             if level != Risk::Read && a.profile.production && a.client.ping().await.is_err() {
                 a.guard.lock();
-                return Ok(Event::Lost("执行前连接中断，已取消命令".into()));
+                return Ok(Event::Lost(tr("执行前连接中断，已取消命令").into()));
             }
             Event::Output(a.client.console(&args).await?)
         }
         R::Tick(visible_key) => {
             if let Err(e) = a.client.ping().await {
                 a.guard.lock();
-                return Ok(Event::Lost(format!("连接中断，已锁定 · {e:#}")));
+                return Ok(Event::Lost(tf!(
+                    "连接中断，已锁定 · {e:#}",
+                    "Disconnected and locked · {e:#}"
+                )));
             }
             let metrics = a.client.metrics().await;
             // TTL is optional under restricted ACLs. Do not turn an unavailable
@@ -288,7 +295,7 @@ async fn run(
             }
             if a.profile.production && a.client.ping().await.is_err() {
                 a.guard.lock();
-                return Ok(Event::Lost("发布前连接中断，已取消发布".into()));
+                return Ok(Event::Lost(tr("发布前连接中断，已取消发布").into()));
             }
             Event::Published(a.client.publish(&message).await)
         }
@@ -298,7 +305,7 @@ async fn run(
             }
             if a.profile.production && a.client.ping().await.is_err() {
                 a.guard.lock();
-                return Ok(Event::Lost("操作前连接中断，已取消消息操作".into()));
+                return Ok(Event::Lost(tr("操作前连接中断，已取消消息操作").into()));
             }
             Event::Settled(a.client.settle(&change).await)
         }
@@ -309,12 +316,12 @@ async fn run(
             }
             if a.client.ping().await.is_err() {
                 a.guard.lock();
-                return Ok(Event::Lost("连接已中断，取消断开客户端".into()));
+                return Ok(Event::Lost(tr("连接已中断，取消断开客户端").into()));
             }
             Event::ClientClosed(a.client.disconnect_peer(&peer).await.map(|_| peer.id))
         }
         R::Logs => Event::Logs(a.client.slowlog().await),
-        _ => bail!("无效操作"),
+        _ => bail!(tr("无效操作")),
     })
 }
 impl Worker {
@@ -347,7 +354,7 @@ impl Worker {
                     tokio::spawn(async move {
                         let result = match source {
                             Some(source) => source.run(options,&progress).await.map(Box::new),
-                            None => Err(anyhow::anyhow!("请先连接")),
+                            None => Err(anyhow::anyhow!(tr("请先连接"))),
                         };
                         let _ = out.send(Reply {session:id,ticket:None,result:Ok(Event::Surveyed(result))}).await;
                     });
@@ -363,7 +370,7 @@ impl Worker {
                 let response = if let Some(lane) = lane {
                     tokio::select! {
                         biased;
-                        _ = lane.wait_for(|latest| *latest != ticket) => Err(anyhow::anyhow!("读取已取消")),
+                        _ = lane.wait_for(|latest| *latest != ticket) => Err(anyhow::anyhow!(tr("读取已取消"))),
                         result = run(&mut active, req,(&current,id),&mut read_trace) => result,
                     }
                 } else {
@@ -457,7 +464,7 @@ impl Worker {
         // invalidate the current epoch or cancel reads still in the queue.
         ensure!(
             !self.tx.is_full() && !self.tx.is_closed(),
-            "后台忙，请稍后重试"
+            tr("后台忙，请稍后重试")
         );
         match req {
             Request::Connect(..) | Request::Disconnect => {
@@ -475,7 +482,7 @@ impl Worker {
         }
         self.tx
             .try_send((self.current(), ticket, req))
-            .map_err(|_| anyhow::anyhow!("后台忙，请稍后重试"))
+            .map_err(|_| anyhow::anyhow!(tr("后台忙，请稍后重试")))
     }
 }
 

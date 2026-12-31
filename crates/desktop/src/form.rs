@@ -1,5 +1,7 @@
 use super::views::*;
 use super::*;
+use desk_core::i18n::tr;
+use desk_core::tf;
 use gpui_kit::component::{
     scroll::{Scrollbar, ScrollbarMode},
     tooltip::Tooltip,
@@ -24,20 +26,20 @@ impl Form {
         }
         let mut inputs = HashMap::new();
         for (name, value, hint) in [
-            ("name", &p.name, "例如 订单测试库"),
-            ("address", &p.address, "host:port，多节点用英文逗号分隔"),
-            ("user", &p.user, "默认用户可留空"),
-            ("password", &s.password, "无密码可留空"),
+            ("name", &p.name, tr("例如 订单测试库")),
+            ("address", &p.address, tr("host:port，多节点用英文逗号分隔")),
+            ("user", &p.user, tr("默认用户可留空")),
+            ("password", &s.password, tr("无密码可留空")),
             ("service", &p.service, "mymaster"),
-            ("sentinel_user", &p.sentinel_user, "可留空"),
-            ("sentinel_pass", &s.sentinel, "可留空"),
-            ("ca", &p.ca, "留空使用系统信任库"),
-            ("cert", &p.cert, "客户端证书 PEM 路径"),
-            ("cert_key", &p.cert_key, "客户端私钥 PEM 路径"),
+            ("sentinel_user", &p.sentinel_user, tr("可留空")),
+            ("sentinel_pass", &s.sentinel, tr("可留空")),
+            ("ca", &p.ca, tr("留空使用系统信任库")),
+            ("cert", &p.cert, tr("客户端证书 PEM 路径")),
+            ("cert_key", &p.cert_key, tr("客户端私钥 PEM 路径")),
             ("jump", &p.jump, "jump.example.com:22"),
-            ("ssh_user", &p.ssh_user, "登录用户"),
-            ("ssh_key", &p.ssh_key, "私钥路径，留空使用密码"),
-            ("ssh_password", &s.ssh, "密码或私钥口令"),
+            ("ssh_user", &p.ssh_user, tr("登录用户")),
+            ("ssh_key", &p.ssh_key, tr("私钥路径，留空使用密码")),
+            ("ssh_password", &s.ssh, tr("密码或私钥口令")),
         ] {
             inputs.insert(name, input(value, hint, name.contains("pass"), w, cx));
         }
@@ -61,7 +63,7 @@ impl Form {
             v("db")
                 .trim()
                 .parse()
-                .map_err(|_| anyhow::anyhow!("DB 需要填写非负整数"))?
+                .map_err(|_| anyhow::anyhow!(tr("DB 需要填写非负整数")))?
         };
         p.service = v("service");
         p.sentinel_user = v("sentinel_user");
@@ -109,18 +111,24 @@ impl Desk {
                         && (!p.ssh || s.ssh.is_empty())
                         && (p.mode != Mode::Sentinel || s.sentinel.is_empty())
                     {
-                        self.fail("未读取原凭据，未覆盖密码。请重新输入密码，或从首页编辑连接。");
+                        self.fail(tr(
+                            "未读取原凭据，未覆盖密码。请重新输入密码，或从首页编辑连接。",
+                        ));
                         return;
                     }
                     let message = if self.session_id(&p.id).is_some() {
-                        format!("已保存 · {}。连接参数将在下次打开连接时生效", p.name)
+                        tf!(
+                            "已保存 · {}。连接参数将在下次打开连接时生效",
+                            "Saved · {}. Changes apply on the next connection.",
+                            p.name
+                        )
                     } else {
-                        format!("已保存 · {}", p.name)
+                        tf!("已保存 · {}", "Saved · {}", p.name)
                     };
                     self.update_profile(Req::Store(p, s), CatalogChange::Save(message))
                 }
                 "test" => {
-                    self.note("正在测试连接…");
+                    self.note(tr("正在测试连接…"));
                     self.send(Req::Test(p, s))
                 }
                 _ => self.intent(Intent::Connect(Box::new(p), Some(s)), w, cx),
@@ -135,7 +143,7 @@ impl Desk {
                 .size_full()
                 .justify_center()
                 .items_center()
-                .child(muted("正在读取系统凭据…"));
+                .child(muted(tr("正在读取系统凭据…")));
         }
         let f = &self.settings;
         let p = &f.p;
@@ -147,11 +155,11 @@ impl Desk {
             && self.active.is_none()
             && !self.connecting;
         let title = if retry && self.err {
-            "连接失败"
+            tr("连接失败")
         } else if exists {
-            "编辑连接"
+            tr("编辑连接")
         } else {
-            "新建连接"
+            tr("新建连接")
         };
         let header = row()
             .w_full()
@@ -200,7 +208,7 @@ impl Desk {
                 r.child(
                     btn(
                         "delete-profile",
-                        "删除配置",
+                        tr("删除配置"),
                         false,
                         cx,
                         move |s, w, c| {
@@ -250,13 +258,13 @@ impl Desk {
             .child(
                 row()
                     .gap_4()
-                    .child(f.field("name", "连接名称"))
+                    .child(f.field("name", tr("连接名称")))
                     .child(f.field(
                         "address",
                         match p.mode {
-                            Mode::Single => "Redis 地址",
-                            Mode::Sentinel => "哨兵地址",
-                            Mode::Cluster => "种子节点地址",
+                            Mode::Single => tr("Redis 地址"),
+                            Mode::Sentinel => tr("哨兵地址"),
+                            Mode::Cluster => tr("种子节点地址"),
                         },
                     )),
             );
@@ -264,42 +272,42 @@ impl Desk {
             form = form.child(
                 row()
                     .gap_4()
-                    .child(f.field("service", "服务名称"))
-                    .child(f.field("sentinel_user", "哨兵用户"))
-                    .child(f.field("sentinel_pass", "哨兵密码")),
+                    .child(f.field("service", tr("服务名称")))
+                    .child(f.field("sentinel_user", tr("哨兵用户")))
+                    .child(f.field("sentinel_pass", tr("哨兵密码"))),
             );
         }
         form = form
             .child(
                 row()
                     .gap_4()
-                    .child(f.field("user", "Redis 用户"))
-                    .child(f.field("password", "Redis 密码"))
+                    .child(f.field("user", tr("Redis 用户")))
+                    .child(f.field("password", tr("Redis 密码")))
                     .when(p.mode != Mode::Cluster, |r| {
-                        r.child(div().w(px(84.)).child(f.field("db", "默认 DB")))
+                        r.child(div().w(px(84.)).child(f.field("db", tr("默认 DB"))))
                     }),
             )
             .child(
                 row()
                     .gap_2()
                     .pt_1()
-                    .child(label("安全与连接"))
+                    .child(label(tr("安全与连接")))
                     .child(div().ml_2().h(px(1.)).flex_1().bg(palette::rgb(EDGE))),
             )
             .child(
                 row()
                     .gap_4()
                     .child(toggle(
-                        "记住密码",
-                        "保存到系统凭据库",
+                        tr("记住密码"),
+                        tr("保存到系统凭据库"),
                         "key-round",
                         p.remember,
                         cx,
                         |p| p.remember = !p.remember,
                     ))
                     .child(toggle(
-                        "生产环境",
-                        "连接后默认只读",
+                        tr("生产环境"),
+                        tr("连接后默认只读"),
                         "shield-check",
                         p.production,
                         cx,
@@ -311,7 +319,7 @@ impl Desk {
                     .gap_4()
                     .child(toggle(
                         "TLS",
-                        "校验服务器证书",
+                        tr("校验服务器证书"),
                         "lock-keyhole",
                         p.tls,
                         cx,
@@ -319,8 +327,8 @@ impl Desk {
                     ))
                     .when(p.mode == Mode::Single, |r| {
                         r.child(toggle(
-                            "SSH 隧道",
-                            "通过跳板机访问",
+                            tr("SSH 隧道"),
+                            tr("通过跳板机访问"),
                             "square-terminal",
                             p.ssh,
                             cx,
@@ -333,9 +341,9 @@ impl Desk {
             form = form.child(
                 row()
                     .gap_3()
-                    .child(f.field("ca", "CA 证书"))
-                    .child(f.field("cert", "mTLS 证书"))
-                    .child(f.field("cert_key", "mTLS 私钥")),
+                    .child(f.field("ca", tr("CA 证书")))
+                    .child(f.field("cert", tr("mTLS 证书")))
+                    .child(f.field("cert_key", tr("mTLS 私钥"))),
             );
         }
         if p.ssh {
@@ -343,16 +351,18 @@ impl Desk {
                 .child(
                     row()
                         .gap_3()
-                        .child(f.field("jump", "SSH 跳板机"))
-                        .child(f.field("ssh_user", "SSH 用户")),
+                        .child(f.field("jump", tr("SSH 跳板机")))
+                        .child(f.field("ssh_user", tr("SSH 用户"))),
                 )
                 .child(
                     row()
                         .gap_3()
-                        .child(f.field("ssh_key", "私钥文件"))
-                        .child(f.field("ssh_password", "密码 / 口令")),
+                        .child(f.field("ssh_key", tr("私钥文件")))
+                        .child(f.field("ssh_password", tr("密码 / 口令"))),
                 )
-                .child(muted("仅连接已在 ~/.ssh/known_hosts 中验证过的跳板机。"));
+                .child(muted(tr(
+                    "仅连接已在 ~/.ssh/known_hosts 中验证过的跳板机。",
+                )));
         }
         let actions = row()
             .w_full()
@@ -366,11 +376,11 @@ impl Desk {
                 btn("test", "", false, cx, |s, w, c| s.form_action("test", w, c))
                     .h(px(35.))
                     .child(glyph("zap", 14., BLUE))
-                    .child("测试连接"),
+                    .child(tr("测试连接")),
             )
             .child(spacer())
             .child(
-                btn("save-profile", "保存配置", false, cx, |s, w, c| {
+                btn("save-profile", tr("保存配置"), false, cx, |s, w, c| {
                     s.form_action("save", w, c)
                 })
                 .h(px(35.)),
@@ -379,11 +389,11 @@ impl Desk {
                 btn(
                     "connect",
                     if retry {
-                        "重试连接"
+                        tr("重试连接")
                     } else if connected {
-                        "重新连接"
+                        tr("重新连接")
                     } else {
-                        "连接"
+                        tr("连接")
                     },
                     true,
                     cx,

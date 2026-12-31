@@ -1,12 +1,14 @@
 use super::*;
 use crate::databases::{Options, Picker};
+use desk_core::i18n::tr;
+use desk_core::tf;
 
 impl Desk {
     pub(super) fn db_badge(&self, p: &Profile, cx: &mut Cx) -> AnyElement {
         if p.mode == Mode::Cluster {
             return muted("DB 0")
                 .id("cluster-db")
-                .tooltip(|w, c| Tooltip::new("Cluster 仅支持 DB 0").build(w, c))
+                .tooltip(|w, c| Tooltip::new(tr("Cluster 仅支持 DB 0")).build(w, c))
                 .into_any_element();
         }
         clickable("current-db", cx, |s, w, c| s.open_databases(w, c))
@@ -27,7 +29,7 @@ impl Desk {
             )
             .child(glyph("chevron-down", 12., MUTED))
             .when(self.db_picker.is_none(), |r| {
-                r.tooltip(|w, c| Tooltip::new("切换数据库").build(w, c))
+                r.tooltip(|w, c| Tooltip::new(tr("切换数据库")).build(w, c))
             })
             .into_any_element()
     }
@@ -74,7 +76,7 @@ impl Desk {
         .when_some(keys, |r, n| {
             r.child(
                 muted(if n == 0 {
-                    "空".into()
+                    tr("空").into()
                 } else {
                     format!("{n} Key")
                 })
@@ -106,9 +108,9 @@ impl Desk {
             );
         let count = p.options.len();
         let title = match p.options {
-            Options::Range(n) => format!("{n} 个库"),
-            Options::Known(_) => "已知库".into(),
-            Options::Loading => "加载中…".into(),
+            Options::Range(n) => tf!("{n} 个库", "{n} DBs"),
+            Options::Known(_) => tr("已知库").into(),
+            Options::Loading => tr("加载中…").into(),
         };
         let mut card = col()
             .absolute()
@@ -131,7 +133,7 @@ impl Desk {
                 row()
                     .h(px(24.))
                     .px(px(6.))
-                    .child(label("切换数据库").text_size(px(12.)))
+                    .child(label(tr("切换数据库")).text_size(px(12.)))
                     .child(spacer())
                     .child(muted(title).text_size(px(11.))),
             )
@@ -147,7 +149,7 @@ impl Desk {
                             tool(
                                 "jump-db",
                                 "corner-down-left",
-                                "跳转到指定 DB",
+                                tr("跳转到指定 DB"),
                                 MUTED,
                                 cx,
                                 |s, w, c| s.jump_to_database(w, c),
@@ -190,10 +192,10 @@ impl Desk {
                     .truncate(),
             );
         } else if let Some(db) = p.pending {
-            card = card.child(muted(format!("正在切换到 DB {db}…")).px_1());
+            card = card.child(muted(tf!("正在切换到 DB {db}…", "Switching to DB {db}…")).px_1());
         } else if matches!(p.options, Options::Known(_)) {
             card = card.child(
-                muted("库数量未知，可输入编号切换")
+                muted(tr("库数量未知，可输入编号切换"))
                     .text_size(px(11.))
                     .px_1()
                     .py_1(),
@@ -205,7 +207,7 @@ impl Desk {
                     .gap_1()
                     .h(px(18.))
                     .child(glyph("chevrons-up-down", 12., MUTED))
-                    .child(muted("滚动查看更多").text_size(px(11.))),
+                    .child(muted(tr("滚动查看更多")).text_size(px(11.))),
             );
         }
         overlay.child(card)

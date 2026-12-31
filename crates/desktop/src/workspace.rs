@@ -1,6 +1,8 @@
 //! Every open connection owns a separate serial Redis worker, input entities,
 //! request counters and tab stack. Only the visible workspace accepts input.
 use super::*;
+use desk_core::i18n::tr;
+use desk_core::tf;
 
 impl Workspace {
     // A first attempt only owns a form. After the first successful connection
@@ -63,7 +65,7 @@ impl Desk {
         self.connection_menu = false;
         self.settings = form::Form::new(p, Secrets::default(), w, c);
         self.tab = Tab::Settings;
-        self.note("连接设置");
+        self.note(tr("连接设置"));
         w.focus(&self.focus, c);
     }
     fn leave(&mut self, c: &App) -> bool {
@@ -72,7 +74,10 @@ impl Desk {
                 progress.cancel();
             }
             if let Err(e) = self.worker.send(Req::Lock(true), None) {
-                self.fail(format!("生产会话未能锁定 · {e}"));
+                self.fail(tf!(
+                    "生产会话未能锁定 · {e}",
+                    "Could not lock production · {e}"
+                ));
                 return false;
             }
             self.busy += 1;
@@ -101,7 +106,7 @@ impl Desk {
             || self.dialog.is_some()
             || self.confirm.is_some()
         {
-            self.fail("请先完成当前操作");
+            self.fail(tr("请先完成当前操作"));
             return false;
         }
         true
@@ -133,7 +138,7 @@ impl Desk {
             if self.tools.stale_keys {
                 // A refresh clears selection, so let the user finish that first.
                 if self.tools.selecting {
-                    self.note("有新复制的 Key，请刷新列表");
+                    self.note(tr("有新复制的 Key，请刷新列表"));
                 } else {
                     self.refresh_keys();
                 }
@@ -184,7 +189,7 @@ impl Desk {
         }
         let replacing = self.target.as_ref().is_some_and(|old| old.id == p.id);
         if replacing && self.connecting {
-            self.fail("连接中，请稍候");
+            self.fail(tr("连接中，请稍候"));
             return;
         }
         if !replacing && !self.leave(c) {
@@ -206,7 +211,7 @@ impl Desk {
         self.tab = Tab::Settings;
         self.connecting = true;
         self.locked = true;
-        self.note(format!("正在连接 {}…", p.name));
+        self.note(tf!("正在连接 {}…", "Connecting to {}…", p.name));
         w.focus(&self.focus, c);
         self.send(Req::Connect(*p, secrets));
     }
@@ -236,7 +241,7 @@ impl Desk {
         } else {
             set(&self.connection_filter, "", w, c);
         }
-        self.note("就绪");
+        self.note(tr("就绪"));
         w.focus(&self.focus, c);
         c.notify();
     }
@@ -247,7 +252,7 @@ impl Desk {
         let _ = self.worker.send(Req::Disconnect, None);
         self.live = self.fresh(w, c);
         self.reset_home(false, w, c);
-        self.note("连接已断开");
+        self.note(tr("连接已断开"));
     }
     // Do not restore a background editor just to close it. Restoration may
     // issue reads and would move the confirmation away from the filtered list.
@@ -256,7 +261,7 @@ impl Desk {
             return;
         }
         let Some(ws) = self.parked.get(&uid) else {
-            self.fail("连接已关闭");
+            self.fail(tr("连接已关闭"));
             return;
         };
         if ws.console.running.is_some()
@@ -267,7 +272,7 @@ impl Desk {
             || ws.consumers.running
             || ws.journal.pending
         {
-            self.fail("请先停止脚本或等待当前操作结束");
+            self.fail(tr("请先停止脚本或等待当前操作结束"));
             return;
         }
         if !confirmed && ws.draft_count(c) > 0 {
@@ -281,7 +286,7 @@ impl Desk {
         }
         self.parked.remove(&uid);
         self.clear_unmatched_filter(w, c);
-        self.note("连接已断开");
+        self.note(tr("连接已断开"));
     }
 }
 
@@ -321,15 +326,18 @@ pub fn startup_profiles(mut args: impl Iterator<Item = String>) -> Result<Vec<Pr
             next = args.next();
             continue;
         }
-        ensure!(flag == "--connect", "请使用 --connect host:port [--db N]");
-        let address = args.next().context("缺少 Redis 地址")?;
+        ensure!(
+            flag == "--connect",
+            tr("请使用 --connect host:port [--db N]")
+        );
+        let address = args.next().context(tr("缺少 Redis 地址"))?;
         next = args.next();
         let db = if next.as_deref() == Some("--db") {
             let db = args
                 .next()
-                .context("缺少 DB 编号")?
+                .context(tr("缺少 DB 编号"))?
                 .parse()
-                .context("DB 需要填写非负整数")?;
+                .context(tr("DB 需要填写非负整数"))?;
             next = args.next();
             db
         } else {
@@ -340,14 +348,14 @@ pub fn startup_profiles(mut args: impl Iterator<Item = String>) -> Result<Vec<Pr
             id: format!("cli-{stamp}-{n}"),
             address,
             db,
-            name: format!("临时连接 {n}"),
+            name: tf!("临时连接 {n}", "Temporary {n}"),
             ..Profile::local()
         };
         profile.validate()?;
         profiles.push(profile);
     }
     if let [single] = profiles.as_mut_slice() {
-        single.name = "临时连接".into();
+        single.name = tr("临时连接").into();
     }
     Ok(profiles)
 }

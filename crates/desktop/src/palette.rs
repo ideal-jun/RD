@@ -1,6 +1,8 @@
 //! One app-wide appearance. GPUI paints the custom controls and highlighting
 //! on the UI thread, including callbacks without an App parameter.
 use super::*;
+use desk_core::i18n::tr;
+use desk_core::tf;
 use std::cell::Cell;
 thread_local! {static LIGHT: Cell<bool>=const{Cell::new(false)};}
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -33,9 +35,9 @@ impl Choice {
     }
     pub fn label(self) -> &'static str {
         match self {
-            Self::Dark => "深色",
-            Self::Light => "浅色",
-            Self::System => "跟随系统",
+            Self::Dark => tr("深色"),
+            Self::Light => tr("浅色"),
+            Self::System => tr("跟随系统"),
         }
     }
     pub fn apply(self, w: &mut Window, c: &mut Cx) {
@@ -93,7 +95,7 @@ impl Desk {
         if let Some(db) = &self.store
             && let Err(e) = db.set_theme(choice.key())
         {
-            self.storage_error = Some(format!("主题未保存 · {e}"));
+            self.storage_error = Some(tf!("主题未保存 · {e}", "Theme not saved · {e}"));
         }
     }
 }

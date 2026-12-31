@@ -1,4 +1,5 @@
 use super::*;
+use desk_core::i18n::tr;
 
 const MAX_CHOICES: usize = 8;
 
@@ -11,17 +12,20 @@ pub(crate) struct QuickOpen {
 fn choices(query: &str, library: &Library, keys: &[Vec<u8>]) -> Vec<(Vec<u8>, &'static str)> {
     let mut items = Vec::with_capacity(MAX_CHOICES);
     if !query.is_empty() {
-        items.push((query.as_bytes().to_vec(), "完整名称直达"));
+        items.push((query.as_bytes().to_vec(), tr("完整名称直达")));
     }
-    let recent = library.recent.iter().map(|visit| (&visit.item, "最近访问"));
-    let favorites = library.favorites.iter().map(|item| (item, "收藏"));
+    let recent = library
+        .recent
+        .iter()
+        .map(|visit| (&visit.item, tr("最近访问")));
+    let favorites = library.favorites.iter().map(|item| (item, tr("收藏")));
     let saved = favorites
         .chain(recent)
         .filter_map(|(item, source)| match item {
             Item::Key(key) => Some((key, source)),
             _ => None,
         });
-    for (key, source) in saved.chain(keys.iter().map(|k| (k, "已加载"))) {
+    for (key, source) in saved.chain(keys.iter().map(|k| (k, tr("已加载")))) {
         if (query.is_empty() || std::str::from_utf8(key).is_ok_and(|s| s.contains(query)))
             && !items.iter().any(|(k, _)| k == key)
         {
@@ -41,7 +45,7 @@ impl Desk {
         }
         self.reads.jump_from = None;
         self.tools.show_searches = false;
-        let field = input("", "输入完整 Key，或选择收藏和最近访问", false, w, c);
+        let field = input("", tr("输入完整 Key，或选择收藏和最近访问"), false, w, c);
         c.subscribe_in(&field, w, |s, field, event: &InputEvent, w, c| {
             if s.quick.as_ref().is_none_or(|q| &q.input != field) {
                 return;
@@ -118,7 +122,7 @@ impl Desk {
                     .px_2()
                     .py_1()
                     .gap_2()
-                    .child(label("快速打开"))
+                    .child(label(tr("快速打开")))
                     .child(spacer())
                     .when_some(self.active.as_ref(), |r, p| {
                         r.child(muted(format!("{}  ·  DB {}", p.name, p.db)).truncate())
@@ -141,7 +145,7 @@ impl Desk {
                 .when(i == q.selected, |r| r.bg(palette::rgb(SELECT)))
                 .hover(|r| r.bg(palette::rgb(HOVER)))
                 .child(glyph(
-                    if *source == "收藏" {
+                    if *source == tr("收藏") {
                         "star"
                     } else {
                         "key-round"
@@ -162,7 +166,7 @@ impl Desk {
             row()
                 .px_2()
                 .py_1()
-                .child(muted("↑ ↓  选择       ↵  打开       Esc  取消")),
+                .child(muted(tr("↑ ↓  选择       ↵  打开       Esc  取消"))),
         );
         col()
             .absolute()
@@ -201,7 +205,7 @@ impl Desk {
             .hover(|r| r.bg(palette::rgb(HOVER)))
             .when(seconds > 0, |r| {
                 r.child(if paused {
-                    "已暂停".into()
+                    tr("已暂停").into()
                 } else {
                     format!("{seconds}s")
                 })
@@ -209,9 +213,9 @@ impl Desk {
             .child(glyph("chevron-down", 13., tint))
             .tooltip(move |w, c| {
                 Tooltip::new(if paused {
-                    "编辑或筛选时暂停自动刷新"
+                    tr("编辑或筛选时暂停自动刷新")
                 } else {
-                    "自动刷新当前页"
+                    tr("自动刷新当前页")
                 })
                 .build(w, c)
             })
@@ -230,13 +234,13 @@ impl Desk {
             .border_1()
             .border_color(palette::rgb(LINE))
             .on_mouse_down(MouseButton::Left, |_, _, c| c.stop_propagation())
-            .child(muted("刷新当前页").ml_2().mt_1());
+            .child(muted(tr("刷新当前页")).ml_2().mt_1());
         for (interval, title) in [
-            (0, "手动刷新"),
-            (1, "每 1 秒"),
-            (3, "每 3 秒"),
-            (5, "每 5 秒"),
-            (10, "每 10 秒"),
+            (0, tr("手动刷新")),
+            (1, tr("每 1 秒")),
+            (3, tr("每 3 秒")),
+            (5, tr("每 5 秒")),
+            (10, tr("每 10 秒")),
         ] {
             let on = self.page.watch.seconds == interval;
             card = card.child(

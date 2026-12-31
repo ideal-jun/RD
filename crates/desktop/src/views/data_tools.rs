@@ -1,6 +1,8 @@
 use super::navigation::display_key;
 use super::*;
 use crate::management::{FilterForm, Results, Review, Sheet, TaskKind};
+use desk_core::i18n::tr;
+use desk_core::tf;
 use desk_redis_client::{ExpirationFilter, KeyFilter};
 
 fn compact(
@@ -42,22 +44,22 @@ impl Desk {
                     compact(
                         "select-all",
                         if all { "square-check" } else { "square" },
-                        if all { "清空" } else { "全选" },
+                        if all { tr("清空") } else { tr("全选") },
                         BLUE,
                         cx,
                         |s, _, _| s.live.database.tools.toggle(s.live.database.keys.keys()),
                     )
-                    .tooltip(|w, c| Tooltip::new("仅包含当前已加载的 Key").build(w, c)),
+                    .tooltip(|w, c| Tooltip::new(tr("仅包含当前已加载的 Key")).build(w, c)),
                 )
                 .child(
-                    muted(format!("已选 {}", self.tools.selected.len()))
+                    muted(tf!("已选 {}", "{} selected", self.tools.selected.len()))
                         .text_color(palette::rgb(FG))
                         .truncate(),
                 )
                 .child(compact(
                     "end-selection",
                     "x",
-                    "退出",
+                    tr("退出"),
                     MUTED,
                     cx,
                     |s, _, _| s.tools.clear_selection(),
@@ -68,30 +70,32 @@ impl Desk {
             compact(
                 "filter-keys",
                 "funnel",
-                "筛选",
+                tr("筛选"),
                 if active { BLUE } else { MUTED },
                 cx,
                 |s, w, c| s.show_filters(w, c),
             )
             .when(active, |r| r.bg(palette::rgb(SELECT)).child(dot(BLUE)))
-            .tooltip(|w, c| Tooltip::new("高级筛选 · 类型与剩余时间").build(w, c)),
+            .tooltip(|w, c| Tooltip::new(tr("高级筛选 · 类型与剩余时间")).build(w, c)),
         )
         .child(divider())
         .child(
-            compact("bulk", "list-checks", "批量", MUTED, cx, |s, w, c| {
+            compact("bulk", "list-checks", tr("批量"), MUTED, cx, |s, w, c| {
                 s.tools.selecting = true;
                 w.focus(&s.focus, c);
             })
             .tooltip(|w, c| {
-                Tooltip::new("按住 Cmd / Ctrl 多选，Shift 连选，可复制、导出、修改 TTL 或删除")
-                    .build(w, c)
+                Tooltip::new(tr(
+                    "按住 Cmd / Ctrl 多选，Shift 连选，可复制、导出、修改 TTL 或删除",
+                ))
+                .build(w, c)
             }),
         )
         .child(divider())
         .child(compact(
             "import",
             "file-up",
-            "导入",
+            tr("导入"),
             MUTED,
             cx,
             |s, w, c| s.choose_import(w, c),
@@ -106,12 +110,12 @@ impl Desk {
             .collect::<Vec<_>>();
         match f.expiration {
             ExpirationFilter::Any => (),
-            ExpirationFilter::Permanent => parts.push("永久".into()),
+            ExpirationFilter::Permanent => parts.push(tr("永久").into()),
             ExpirationFilter::Timed { min, max } => parts.push(match (min, max) {
-                (None, None) => "有过期时间".into(),
-                (Some(a), None) => format!("≥ {a} 秒"),
-                (None, Some(b)) => format!("≤ {b} 秒"),
-                (Some(a), Some(b)) => format!("{a}–{b} 秒"),
+                (None, None) => tr("有过期时间").into(),
+                (Some(a), None) => tf!("≥ {a} 秒", "≥ {a} s"),
+                (None, Some(b)) => tf!("≤ {b} 秒", "≤ {b} s"),
+                (Some(a), Some(b)) => tf!("{a}–{b} 秒", "{a}–{b} s"),
             }),
         }
         let summary = parts.join(" · ");
@@ -137,7 +141,7 @@ impl Desk {
             .child(tool(
                 "clear-metadata",
                 "x",
-                "清除类型和过期条件",
+                tr("清除类型和过期条件"),
                 BLUE,
                 cx,
                 |s, _, _| {
@@ -159,7 +163,7 @@ impl Desk {
             .child(
                 row()
                     .gap_1()
-                    .child(muted(format!("已选 {n}")).truncate())
+                    .child(muted(tf!("已选 {n}", "{n} selected")).truncate())
                     .child(spacer())
                     .when(
                         self.active
@@ -167,7 +171,7 @@ impl Desk {
                             .is_some_and(|p| p.mode != Mode::Cluster),
                         |r| {
                             r.child(
-                                btn("copy-many", "跨库复制", false, cx, |s, w, c| {
+                                btn("copy-many", tr("跨库复制"), false, cx, |s, w, c| {
                                     s.review_bulk(TaskKind::Copy, w, c)
                                 })
                                 .h(px(25.))
@@ -176,7 +180,7 @@ impl Desk {
                         },
                     )
                     .child(
-                        btn("copy-remote", "跨实例", false, cx, |s, w, c| {
+                        btn("copy-remote", tr("跨实例"), false, cx, |s, w, c| {
                             s.copy_to_instance(s.tools.selected.iter().cloned().collect(), w, c)
                         })
                         .h(px(25.))
@@ -190,7 +194,7 @@ impl Desk {
                     .child(compact(
                         "export",
                         "file-down",
-                        "导出",
+                        tr("导出"),
                         BLUE,
                         cx,
                         |s, w, c| s.review_bulk(TaskKind::Export, w, c),
@@ -201,7 +205,7 @@ impl Desk {
                     .child(compact(
                         "mass-del",
                         "trash",
-                        "删除",
+                        tr("删除"),
                         RED,
                         cx,
                         |s, w, c| s.review_bulk(TaskKind::Delete, w, c),
@@ -212,7 +216,7 @@ impl Desk {
         let mut kinds = row().gap_1().flex_wrap();
         for kind in std::iter::once("").chain(TYPES) {
             let (title, color) = if kind.is_empty() {
-                ("全部类型", BLUE)
+                (tr("全部类型"), BLUE)
             } else {
                 type_style(kind)
             };
@@ -248,7 +252,10 @@ impl Desk {
         }
         let mut times = segments();
         let timed = matches!(f.expiration, ExpirationFilter::Timed { .. });
-        for (idx, title) in ["全部", "永久", "有过期时间"].into_iter().enumerate() {
+        for (idx, title) in [tr("全部"), tr("永久"), tr("有过期时间")]
+            .into_iter()
+            .enumerate()
+        {
             let on = match idx {
                 0 => f.expiration == ExpirationFilter::Any,
                 1 => f.expiration == ExpirationFilter::Permanent,
@@ -273,7 +280,7 @@ impl Desk {
         }
         col()
             .gap_3()
-            .child(label("Key 匹配模式"))
+            .child(label(tr("Key 匹配模式")))
             .child(
                 Input::new(&f.pattern)
                     .prefix(glyph("search", 14., MUTED))
@@ -282,42 +289,46 @@ impl Desk {
             .child(
                 row()
                     .gap_2()
-                    .child(label("数据类型"))
-                    .child(muted("可多选")),
+                    .child(label(tr("数据类型")))
+                    .child(muted(tr("可多选"))),
             )
             .child(kinds)
-            .child(label("过期时间"))
+            .child(label(tr("过期时间")))
             .child(times)
             .when(timed, |r| {
                 r.child(
                     row()
                         .gap_2()
                         .child(div().flex_1().child(Input::new(&f.min)))
-                        .child(muted("至"))
+                        .child(muted(tr("至")))
                         .child(div().flex_1().child(Input::new(&f.max)))
-                        .child(muted("秒")),
+                        .child(muted(tr("秒"))),
                 )
             })
             .child(muted(if timed {
-                "按扫描时的剩余秒数匹配，含上下限。留空表示不限制该端。"
+                tr("按扫描时的剩余秒数匹配，含上下限。留空表示不限制该端。")
             } else {
-                "条件会应用于每一批扫描结果，重新筛选会清空勾选。"
+                tr("条件会应用于每一批扫描结果，重新筛选会清空勾选。")
             }))
             .child(
                 row()
                     .gap_2()
                     .child(btn(
                         "reset-filters",
-                        "清除条件",
+                        tr("清除条件"),
                         false,
                         cx,
                         |s, w, c| s.apply_filters(true, w, c),
                     ))
                     .child(spacer())
-                    .child(self.dismiss_button("取消", cx))
-                    .child(btn("apply-filters", "应用筛选", true, cx, |s, w, c| {
-                        s.apply_filters(false, w, c)
-                    })),
+                    .child(self.dismiss_button(tr("取消"), cx))
+                    .child(btn(
+                        "apply-filters",
+                        tr("应用筛选"),
+                        true,
+                        cx,
+                        |s, w, c| s.apply_filters(false, w, c),
+                    )),
             )
     }
     fn dismiss_button(&self, title: &'static str, cx: &mut Cx) -> Stateful<Div> {
@@ -328,33 +339,33 @@ impl Desk {
     fn review_card(&self, r: &Review, cx: &mut Cx) -> Div {
         let count = r.count();
         let (verb, tip) = match r.kind {
-            TaskKind::CheckCopy | TaskKind::Transfer => unreachable!("独立预览"),
+            TaskKind::CheckCopy | TaskKind::Transfer => unreachable!("{}", tr("独立预览")),
             TaskKind::Copy => (
-                "确认复制",
-                "保留原名与 TTL，不含本地草稿。目标库已有同名 Key 时跳过。",
+                tr("确认复制"),
+                tr("保留原名与 TTL，不含本地草稿。目标库已有同名 Key 时跳过。"),
             ),
             TaskKind::Delete => (
-                "确认删除",
-                "将永久删除下列 Key，无法撤销。操作按 Key 逐项执行。",
+                tr("确认删除"),
+                tr("将永久删除下列 Key，无法撤销。操作按 Key 逐项执行。"),
             ),
             TaskKind::Export => (
-                "选择保存位置",
-                "备份包含服务器原始值和过期时间，未加密。请妥善保管。",
+                tr("选择保存位置"),
+                tr("备份包含服务器原始值和过期时间，未加密。请妥善保管。"),
             ),
             TaskKind::Import => (
-                "确认导入",
-                "仅导入可信备份。同名或已过期的 Key 会跳过，过期时间保持不变。",
+                tr("确认导入"),
+                tr("仅导入可信备份。同名或已过期的 Key 会跳过，过期时间保持不变。"),
             ),
             TaskKind::Ttl => (
-                "应用 TTL",
-                "将替换下列 Key 的过期时间，保留现有值和编辑草稿。",
+                tr("应用 TTL"),
+                tr("将替换下列 Key 的过期时间，保留现有值和编辑草稿。"),
             ),
         };
         let danger = r.kind == TaskKind::Delete;
         let mut card = col().gap_3();
         if r.kind == TaskKind::Copy {
             card = card.child(
-                row().gap_3().child(label("复制到同一实例")).child(
+                row().gap_3().child(label(tr("复制到同一实例"))).child(
                     div()
                         .flex_1()
                         .child(Input::new(&r.field).prefix(muted("DB"))),
@@ -377,7 +388,7 @@ impl Desk {
                         .child(muted(name).truncate())
                         .tooltip(move |w, c| Tooltip::new(full.clone()).build(w, c)),
                 )
-                .child(label("目标 Key 前缀"))
+                .child(label(tr("目标 Key 前缀")))
                 .child(Input::new(&r.field).font_family(MONO).cleanable(true));
         }
         let rows = uniform_list(
@@ -422,9 +433,12 @@ impl Desk {
             .child(
                 row()
                     .gap_2()
-                    .child(label(format!("目标范围 · {count} 个 Key")))
+                    .child(label(tf!(
+                        "目标范围 · {count} 个 Key",
+                        "Scope · {count} keys"
+                    )))
                     .when(self.next.is_some() && r.kind != TaskKind::Import, |r| {
-                        r.child(muted("仅已加载并勾选的项"))
+                        r.child(muted(tr("仅已加载并勾选的项")))
                     }),
             )
             .child(
@@ -438,11 +452,11 @@ impl Desk {
             let mut presets = segments();
             let current = val(&r.field, cx);
             for (title, seconds) in [
-                ("永久", ""),
-                ("5 分钟", "300"),
-                ("1 小时", "3600"),
-                ("1 天", "86400"),
-                ("7 天", "604800"),
+                (tr("永久"), ""),
+                (tr("5 分钟"), "300"),
+                (tr("1 小时"), "3600"),
+                (tr("1 天"), "86400"),
+                (tr("7 天"), "604800"),
             ] {
                 let on = if seconds.is_empty() {
                     r.permanent
@@ -469,7 +483,7 @@ impl Desk {
                     row()
                         .gap_2()
                         .child(div().flex_1().child(Input::new(&r.field)))
-                        .child(muted("秒")),
+                        .child(muted(tr("秒"))),
                 )
             });
         }
@@ -478,7 +492,7 @@ impl Desk {
                 row()
                     .gap_2()
                     .justify_end()
-                    .child(self.dismiss_button("取消", cx))
+                    .child(self.dismiss_button(tr("取消"), cx))
                     .child(button(
                         "batch-submit",
                         verb,
@@ -497,15 +511,18 @@ impl Desk {
         let mut card = col().gap_3().child(
             row()
                 .gap_2()
-                .child(badge(format!("成功  {}", r.ok), GREEN))
-                .child(badge(format!("跳过  {}", r.skipped), AMBER))
-                .child(badge(format!("失败  {}", r.failed), RED))
+                .child(badge(tf!("成功  {}", "OK  {}", r.ok), GREEN))
+                .child(badge(tf!("跳过  {}", "Skipped  {}", r.skipped), AMBER))
+                .child(badge(tf!("失败  {}", "Failed  {}", r.failed), RED))
                 .when(remaining > 0, |row| {
-                    row.child(badge(format!("未执行  {remaining}"), MUTED))
+                    row.child(badge(
+                        tf!("未执行  {remaining}", "Pending  {remaining}"),
+                        MUTED,
+                    ))
                 }),
         );
         if let Some(path) = &r.file {
-            card = card.child(muted(format!("已保存到 {}", path.display())));
+            card = card.child(muted(tf!("已保存到 {}", "Saved to {}", path.display())));
         }
         if !r.issues.is_empty() {
             let list =
@@ -544,13 +561,17 @@ impl Desk {
                     .child(list),
             );
         }
-        card.child(row().justify_end().child(self.dismiss_button("完成", cx)))
+        card.child(
+            row()
+                .justify_end()
+                .child(self.dismiss_button(tr("完成"), cx)),
+        )
     }
     pub(super) fn data_sheet(&self, sheet: &Sheet, cx: &mut Cx) -> Div {
         let (icon, title, color) = match sheet {
-            Sheet::Destination(_) => ("copy-plus", "跨实例复制".into(), BLUE),
-            Sheet::Ready(..) => ("shield-check", "核对复制清单".into(), BLUE),
-            Sheet::Filters(_) => ("funnel", "高级筛选".into(), BLUE),
+            Sheet::Destination(_) => ("copy-plus", tr("跨实例复制").into(), BLUE),
+            Sheet::Ready(..) => ("shield-check", tr("核对复制清单").into(), BLUE),
+            Sheet::Filters(_) => ("funnel", tr("高级筛选").into(), BLUE),
             Sheet::Review(r) => (
                 match r.kind {
                     TaskKind::Delete => "trash",
@@ -566,22 +587,25 @@ impl Desk {
                     BLUE
                 },
             ),
-            Sheet::Loading => ("hourglass", "正在校验备份".into(), BLUE),
+            Sheet::Loading => ("hourglass", tr("正在校验备份").into(), BLUE),
             Sheet::Working(kind, ..) => ("hourglass", kind.title().into(), BLUE),
-            Sheet::Done(r) => ("clipboard-list", format!("{}结果", r.title), BLUE),
-            Sheet::Failed(_) => ("triangle-alert", "操作未完成".into(), AMBER),
+            Sheet::Done(r) => ("clipboard-list", tf!("{}结果", "{} results", r.title), BLUE),
+            Sheet::Failed(_) => ("triangle-alert", tr("操作未完成").into(), AMBER),
         };
         let body = match sheet {
             Sheet::Destination(f) => self.destination_card(f, cx),
             Sheet::Ready(plan, unlock) => self.ready_card(plan, *unlock, cx),
             Sheet::Filters(f) => self.filters_card(f, cx),
             Sheet::Review(r) => self.review_card(r, cx),
-            Sheet::Loading => muted("检查备份格式、Key 名称和内容编码…"),
+            Sheet::Loading => muted(tr("检查备份格式、Key 名称和内容编码…")),
             Sheet::Working(_, total, p, _) => {
                 let current = p.processed();
                 col()
                     .gap_3()
-                    .child(muted(format!("已处理 {current} / {total} 个 Key")))
+                    .child(muted(tf!(
+                        "已处理 {current} / {total} 个 Key",
+                        "Processed {current} / {total} keys"
+                    )))
                     .child(
                         div().h(px(5.)).bg(palette::rgb(CTRL)).rounded_full().child(
                             div()
@@ -594,9 +618,9 @@ impl Desk {
                     .child(row().justify_end().child(btn(
                         "stop-bulk",
                         if p.cancelled() {
-                            "正在停止…"
+                            tr("正在停止…")
                         } else {
-                            "停止后续操作"
+                            tr("停止后续操作")
                         },
                         false,
                         cx,
@@ -608,10 +632,11 @@ impl Desk {
                     )))
             }
             Sheet::Done(r) => self.results_card(r, cx),
-            Sheet::Failed(e) => col()
-                .gap_3()
-                .child(help(preview(e, 230), AMBER))
-                .child(row().justify_end().child(self.dismiss_button("关闭", cx))),
+            Sheet::Failed(e) => col().gap_3().child(help(preview(e, 230), AMBER)).child(
+                row()
+                    .justify_end()
+                    .child(self.dismiss_button(tr("关闭"), cx)),
+            ),
         };
         col()
             .absolute()

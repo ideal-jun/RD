@@ -1,6 +1,7 @@
 //! Short-lived, non-serializable before/after images. The before image belongs
 //! to the WATCH on the writer, the after image comes from that same EXEC.
 use super::*;
+use desk_core::i18n::tr;
 use std::time::Instant;
 const LIMIT: usize = 1024 * 1024;
 
@@ -112,8 +113,8 @@ impl Snapshot {
         self
     }
     fn check_db(&self, db: u32) -> Result<()> {
-        ensure!(db == self.db, "数据库已切换，操作已取消");
-        ensure!(!self.expired(), "会话快照已超时");
+        ensure!(db == self.db, tr("数据库已切换，操作已取消"));
+        ensure!(!self.expired(), tr("会话快照已超时"));
         Ok(())
     }
     fn verify(
@@ -154,36 +155,36 @@ impl Snapshot {
         let can_restore = matched && self.restorable() && !expired;
         let explanation = if self.recovery {
             if matched {
-                "当前状态与恢复目标一致。此记录仅供核对。"
+                tr("当前状态与恢复目标一致。此记录仅供核对。")
             } else {
-                "当前内容或过期时间与恢复目标不同，请检查后续写入。"
+                tr("当前内容或过期时间与恢复目标不同，请检查后续写入。")
             }
         } else if self.after.is_none() {
             if matched {
-                "当前状态符合预期，无法据此证明该次请求已执行。请勿重复写入。"
+                tr("当前状态符合预期，无法据此证明该次请求已执行。请勿重复写入。")
             } else if original {
-                "仍与写入前一致，无法确认此次提交结果。"
+                tr("仍与写入前一致，无法确认此次提交结果。")
             } else if value == Some(false) || expiry == Some(false) {
-                "当前状态与预期不符，可能有其他写入。请核对后再处理。"
+                tr("当前状态与预期不符，可能有其他写入。请核对后再处理。")
             } else {
-                "内容或 TTL 已变化，缺少完整回执，无法判断是否由本次写入造成。"
+                tr("内容或 TTL 已变化，缺少完整回执，无法判断是否由本次写入造成。")
             }
         } else if !matched {
             if original {
-                "当前状态已是操作前的状态，无需恢复。"
+                tr("当前状态已是操作前的状态，无需恢复。")
             } else if current.raw.is_none() {
-                "Key 已过期或被删除，无法覆盖当前状态。"
+                tr("Key 已过期或被删除，无法覆盖当前状态。")
             } else if value == Some(false) {
-                "内容已变化。为保护后续写入，本次不能恢复。"
+                tr("内容已变化。为保护后续写入，本次不能恢复。")
             } else {
-                "过期时间已变化。为保护后续写入，本次不能恢复。"
+                tr("过期时间已变化。为保护后续写入，本次不能恢复。")
             }
         } else if expired {
-            "原过期时间已到，不能恢复已过期的数据。"
+            tr("原过期时间已到，不能恢复已过期的数据。")
         } else if original {
-            "写入前后状态相同，无需恢复。"
+            tr("写入前后状态相同，无需恢复。")
         } else {
-            "内容与过期时间均符合写入结果。恢复时会再次核对。"
+            tr("内容与过期时间均符合写入结果。恢复时会再次核对。")
         };
         Verification {
             field_check: matches!(self.intent, Intent::Hash(_)),
@@ -192,10 +193,10 @@ impl Snapshot {
                     a.clone(),
                     b.clone(),
                     if current.raw.is_none() {
-                        "(不存在)".into()
+                        tr("(不存在)").into()
                     } else {
                         text.as_deref()
-                            .map_or_else(|| "(类型已变化)".into(), string_preview)
+                            .map_or_else(|| tr("(类型已变化)").into(), string_preview)
                     },
                 ]
             }),
@@ -214,11 +215,11 @@ impl Snapshot {
 
 fn string_preview(data: &[u8]) -> String {
     if data.is_empty() {
-        return "(空字符串)".into();
+        return tr("(空字符串)").into();
     }
     let s = String::from_utf8_lossy(data);
     if data.contains(&0) || matches!(s, std::borrow::Cow::Owned(_)) {
-        return "(二进制值或不完整的 UTF-8)".into();
+        return tr("(二进制值或不完整的 UTF-8)").into();
     }
     let mut out = s.chars().take(120).collect::<String>();
     if out.len() != s.len() {
@@ -265,14 +266,14 @@ async fn bounded(c: &mut Conn, key: &[u8]) -> Result<bool> {
 impl WriteTrace {
     pub(super) async fn capture(&mut self, c: &mut Conn, m: &Change, ty: &str, db: u32) {
         if !eligible(m, ty) {
-            self.reason = "此类型或操作只记摘要";
+            self.reason = tr("此类型或操作只记摘要");
             return;
         }
-        self.reason = "未获取快照，请检查 Redis 版本及读取权限";
+        self.reason = tr("未获取快照，请检查 Redis 版本及读取权限");
         match bounded(c, &m.key).await {
             Ok(true) => {}
             Ok(false) => {
-                self.reason = "Key 超过快照上限";
+                self.reason = tr("Key 超过快照上限");
                 return;
             }
             Err(_) => return,
@@ -289,7 +290,7 @@ impl WriteTrace {
         };
         let before = Image { raw, expires };
         if !before.valid() || before.size().saturating_add(estimate(m)) > LIMIT {
-            self.reason = "快照或预计写入超过 1 MiB";
+            self.reason = tr("快照或预计写入超过 1 MiB");
             return;
         }
         if before.raw.is_none() != m.action.is_create() {
@@ -327,7 +328,7 @@ impl WriteTrace {
         };
         let previews = if ty == "string" || (m.action.is_create() && m.kind == "string") {
             let old = if m.action.is_create() {
-                Some("(不存在)".into())
+                Some(tr("(不存在)").into())
             } else if m.action == Action::Update {
                 m.original.as_deref().map(|v| string_preview(v.as_bytes()))
             } else {
@@ -342,7 +343,7 @@ impl WriteTrace {
             };
             old.map(|a| {
                 let b = match m.action {
-                    Action::Delete => "(不存在)".into(),
+                    Action::Delete => tr("(不存在)").into(),
                     Action::Expire(_) => a.clone(),
                     _ => string_preview(m.text.as_bytes()),
                 };
@@ -384,7 +385,7 @@ impl WriteTrace {
                 return;
             }
         }
-        self.reason = "写入后未取得完整快照";
+        self.reason = tr("写入后未取得完整快照");
         self.snapshot = None;
     }
 }
@@ -417,7 +418,7 @@ impl Client {
         let mut c = self.conn(&s.key).await?;
         ensure!(
             bounded(&mut c, &s.key).await?,
-            "当前 Key 超过 1 MiB，已停止核对"
+            tr("当前 Key 超过 1 MiB，已停止核对")
         );
         let mut pipe = redis::pipe();
         pipe.atomic()
@@ -463,8 +464,8 @@ impl Client {
     }
     pub async fn restore_snapshot(&mut self, s: &Snapshot) -> Result<()> {
         s.check_db(self.p.db)?;
-        ensure!(s.restorable(), "缺少明确的写入结果，无法恢复");
-        let post = s.after.as_ref().context("缺少写入后快照")?;
+        ensure!(s.restorable(), tr("缺少明确的写入结果，无法恢复"));
+        let post = s.after.as_ref().context(tr("缺少写入后快照"))?;
         let mut c = self.conn(&s.key).await?;
         let n = cmd("EVAL")
             .arg(RECOVER)
@@ -476,27 +477,41 @@ impl Client {
             .arg(s.before.raw.as_deref().unwrap_or_default())
             .query_async::<i64>(&mut c)
             .await
-            .context("恢复未获确认，请核对当前状态和脚本权限")?;
+            .context(tr("恢复未获确认，请核对当前状态和脚本权限"))?;
         match n {
             1 => Ok(()),
-            -2 => bail!("原过期时间已到，未执行恢复"),
-            _ => bail!("内容或 TTL 已变化，未执行恢复，请重新核对"),
+            -2 => bail!(tr("原过期时间已到，未执行恢复")),
+            _ => bail!(tr("内容或 TTL 已变化，未执行恢复，请重新核对")),
         }
     }
 }
 fn at_index(values: &[Value], i: usize) -> Result<&Value> {
-    values.get(i).context("缺少核对结果")
+    values.get(i).context(tr("缺少核对结果"))
 }
+#[derive(Debug)]
+pub(crate) struct UnknownOutcome(pub(crate) &'static str);
+impl std::fmt::Display for UnknownOutcome {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(tr(self.0))
+    }
+}
+impl std::error::Error for UnknownOutcome {}
+
 pub fn uncertain(e: &anyhow::Error) -> bool {
     e.downcast_ref::<redis::RedisError>()
         .is_some_and(|r| r.is_timeout() || r.is_io_error())
         || e.downcast_ref::<tokio::time::error::Elapsed>().is_some()
-        || e.chain()
-            .any(|cause| cause.to_string().contains("结果未知"))
+        || e.is::<UnknownOutcome>()
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn outcome_is_independent_of_display_text() {
+        let err = anyhow::anyhow!("failure").context(UnknownOutcome("test"));
+        assert!(uncertain(&err));
+        assert!(!uncertain(&anyhow::anyhow!("结果未知")));
+    }
     use super::*;
     #[test]
     fn expired_session_snapshot_cannot_be_checked_or_reused() {

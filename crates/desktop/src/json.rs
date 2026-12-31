@@ -1,5 +1,7 @@
 //! Display JSON without rewriting numbers, escaping strings or sorting object keys.
 use crate::palette;
+use desk_core::i18n::tr;
+use desk_core::tf;
 use gpui_kit::{
     Context, HighlightStyle, SharedString, Window,
     component::input::{
@@ -37,7 +39,7 @@ impl Presentation {
             }
             anyhow::ensure!(
                 pretty.len() <= 4 * 1024 * 1024,
-                "JSON 展开后超过 4 MiB，请使用原文视图"
+                tr("JSON 展开后超过 4 MiB，请使用原文视图")
             );
             previous = token;
         }
@@ -193,19 +195,19 @@ pub fn validate(text: &str) -> Result<(), String> {
             let why = e.to_string();
             let detail = why.split(" at line ").next().unwrap_or(&why);
             let reason = match detail {
-                "trailing comma" => "移除结尾多余的逗号",
-                "key must be a string" => "字段名需要用双引号包裹",
-                "expected value" => "缺少有效值",
-                "expected `:`" => "字段名后缺少冒号",
-                "expected `,` or `}`" => "需要逗号或右花括号",
-                "expected `,` or `]`" => "需要逗号或右方括号",
-                "trailing characters" => "末尾有多余内容",
-                "invalid escape" => "转义字符无效",
-                "invalid number" => "数字格式无效",
-                "EOF while parsing a string" => "字符串缺少结束引号",
-                "EOF while parsing an object" => "对象缺少右花括号",
-                "EOF while parsing a list" => "数组缺少右方括号",
-                "EOF while parsing a value" => "请补全 JSON 值",
+                "trailing comma" => tr("移除结尾多余的逗号"),
+                "key must be a string" => tr("字段名需要用双引号包裹"),
+                "expected value" => tr("缺少有效值"),
+                "expected `:`" => tr("字段名后缺少冒号"),
+                "expected `,` or `}`" => tr("需要逗号或右花括号"),
+                "expected `,` or `]`" => tr("需要逗号或右方括号"),
+                "trailing characters" => tr("末尾有多余内容"),
+                "invalid escape" => tr("转义字符无效"),
+                "invalid number" => tr("数字格式无效"),
+                "EOF while parsing a string" => tr("字符串缺少结束引号"),
+                "EOF while parsing an object" => tr("对象缺少右花括号"),
+                "EOF while parsing a list" => tr("数组缺少右方括号"),
+                "EOF while parsing a value" => tr("请补全 JSON 值"),
                 _ => detail,
             };
             // serde_json reports byte columns. Count Unicode characters for the editor.
@@ -217,7 +219,10 @@ pub fn validate(text: &str) -> Result<(), String> {
                 e.column().saturating_sub(1)
             };
             let col = 1 + line.char_indices().take_while(|(i, _)| *i < offset).count();
-            format!("JSON 第 {row} 行，第 {col} 列 · {reason}")
+            tf!(
+                "JSON 第 {row} 行，第 {col} 列 · {reason}",
+                "JSON line {row}, column {col} · {reason}"
+            )
         })
 }
 

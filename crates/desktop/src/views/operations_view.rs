@@ -1,5 +1,7 @@
 use super::*;
 use crate::operations::Page as OpsPage;
+use desk_core::i18n::tr;
+use desk_core::tf;
 use desk_redis_client::{Peer, Survey};
 mod clients;
 mod memory;
@@ -24,7 +26,7 @@ fn optional(n: Option<u64>) -> String {
 pub(super) fn elapsed(seconds: Option<u64>) -> String {
     match seconds {
         None => "—".into(),
-        Some(n @ 0..=59) => format!("{n} 秒"),
+        Some(n @ 0..=59) => tf!("{n} 秒", "{n} s"),
         Some(n @ 60..=3599) => format!("{}m{:02}s", n / 60, n % 60),
         Some(n @ 3600..=86399) => format!("{}h{:02}m", n / 3600, n / 60 % 60),
         Some(n) => format!("{}d{:02}h", n / 86400, n / 3600 % 24),
@@ -135,9 +137,9 @@ impl Desk {
     pub(super) fn operations_view(&self, c: &mut Cx) -> Div {
         let mut tabs = segments();
         for (page, title, icon) in [
-            (OpsPage::Large, "大 Key 检测", "scan-search"),
-            (OpsPage::Memory, "内存分析", "memory-stick"),
-            (OpsPage::Clients, "客户端管理", "users-round"),
+            (OpsPage::Large, tr("大 Key 检测"), "scan-search"),
+            (OpsPage::Memory, tr("内存分析"), "memory-stick"),
+            (OpsPage::Clients, tr("客户端管理"), "users-round"),
         ] {
             let selected = self.ops.page == page;
             let color = if selected { BLUE } else { MUTED };
@@ -165,7 +167,7 @@ impl Desk {
             row()
                 .justify_between()
                 .flex_shrink_0()
-                .child(heading("运维分析"))
+                .child(heading(tr("运维分析")))
                 .child(tabs),
         );
         match self.ops.page {
@@ -182,9 +184,9 @@ impl Desk {
                 .text_color(palette::rgb(AMBER))
                 .child(glyph("circle-stop", 14., AMBER))
                 .child(if progress.stopped() {
-                    "停止中…"
+                    tr("停止中…")
                 } else {
-                    "停止检测"
+                    tr("停止检测")
                 })
         } else {
             btn("start-survey", "", true, c, |s, w, c| {
@@ -193,55 +195,59 @@ impl Desk {
             })
             .child(glyph("scan-search", 14., 0xffffff))
             .child(if state.report.is_some() {
-                "重新检测"
+                tr("重新检测")
             } else {
-                "开始检测"
+                tr("开始检测")
             })
         };
         body=body.child(frame().p_3().gap_2().flex_shrink_0()
             .child(row().gap_3().items_end()
-                .child(field("Key 模式",&state.pattern).flex_1())
-                .child(field("内存阈值 (KiB)",&state.min_kib).w(px(93.)))
-                .child(field("元素数阈值",&state.members).w(px(92.)))
-                .child(field("扫描上限",&state.limit).w(px(92.)))
+                .child(field(tr("Key 模式"),&state.pattern).flex_1())
+                .child(field(tr("内存阈值 (KiB)"),&state.min_kib).w(px(93.)))
+                .child(field(tr("元素数阈值"),&state.members).w(px(92.)))
+                .child(field(tr("扫描上限"),&state.limit).w(px(92.)))
                 .child(action.h(px(30.))))
-            .child(muted("达到任一阈值即标记，填 0 可关闭该项。最多检测 10 万个 Key，集合内存按 5 个样本估算。").text_size(px(11.))));
+            .child(muted(tr("达到任一阈值即标记，填 0 可关闭该项。最多检测 10 万个 Key，集合内存按 5 个样本估算。")).text_size(px(11.))));
         if !state.scan_error.is_empty() {
             body = body.child(notice(state.scan_error.clone()));
         }
         if let (Some(progress), Some(o)) = (run, &state.running_options) {
             return body.child(frame().flex_1().justify_center().px_8().gap_3()
-                .child(row().gap_2().child(glyph("scan-line",18.,BLUE)).child(label("分批检测中"))
+                .child(row().gap_2().child(glyph("scan-line",18.,BLUE)).child(label(tr("分批检测中")))
                     .child(mono(preview(&o.pattern,36)).text_color(palette::rgb(BLUE)).truncate()))
                 .child(bar(progress.scanned() as f32/o.limit as f32,BLUE))
-                .child(muted(format!("已检查 {} 个 Key  /  上限 {}   ·   扫描 {} 轮   ·   可切换页面，停止后保留已完成的结果",progress.scanned(),o.limit,progress.rounds()))));
+                .child(muted(tf!("已检查 {} 个 Key  /  上限 {}   ·   扫描 {} 轮   ·   可切换页面，停止后保留已完成的结果", "{} / {} keys   ·   {} rounds   ·   You can switch pages. Stopping keeps partial results.",progress.scanned(),o.limit,progress.rounds()))));
         }
         let Some(report) = &state.report else {
             return body.child(frame().flex_1().child(empty(
                 "database-search",
-                "按内存和元素数量查找大 Key",
-                "只读取元数据。可先输入目录模式缩小范围，例如 order:*。",
+                tr("按内存和元素数量查找大 Key"),
+                tr("只读取元数据。可先输入目录模式缩小范围，例如 order:*。"),
             )));
         };
         let max = report.rows.first().and_then(|s| s.memory);
         body = body.child(
             strip()
-                .child(metric("已检查", format!("{} 个", report.scanned), FG))
                 .child(metric(
-                    "大 Key",
+                    tr("已检查"),
+                    tf!("{} 个", "{} items", report.scanned),
+                    FG,
+                ))
+                .child(metric(
+                    tr("大 Key"),
                     report.hits.to_string(),
                     if report.hits > 0 { AMBER } else { FG },
                 ))
                 .child(metric(
-                    "已测内存合计",
+                    tr("已测内存合计"),
                     optional((report.measured > 0).then_some(report.bytes)),
                     BLUE,
                 ))
-                .child(metric("单 Key 最大", optional(max), GREEN))
+                .child(metric(tr("单 Key 最大"), optional(max), GREEN))
                 .child(tool(
                     "goto-memory",
                     "chart-pie",
-                    "查看内存分布",
+                    tr("查看内存分布"),
                     BLUE,
                     c,
                     |s, w, c| s.open_ops(OpsPage::Memory, w, c),
@@ -250,18 +256,20 @@ impl Desk {
         if !report.warnings.is_empty() && state.scan_error.is_empty() {
             body = body.child(notice(report.warnings.join(" · ")));
         }
-        let status = report.partial.unwrap_or("检测完成");
+        let status = report.partial.unwrap_or(tr("检测完成"));
         let opts = &report.options;
-        let scope = format!(
+        let scope = tf!(
             "本次检测 · 模式 {}  /  内存 {} KiB  /  元素数 {}  /  上限 {}  /  扫描 {} 轮",
+            "Scan · Pattern {} / {} KiB / {} items / Limit {} / {} rounds",
             preview(&opts.pattern, 60),
             opts.min_bytes / 1024,
             opts.min_members,
             opts.limit,
             report.rounds
         );
-        let subtitle = format!(
+        let subtitle = tf!(
             "DB {}  ·  {}  ·  {}  ·  {}  ·  跳过 {} 个",
+            "DB {}  ·  {}  ·  {}  ·  {}  ·  {} skipped",
             self.active.as_ref().map_or(0, |p| p.db),
             state.scanned_at,
             status,
@@ -273,7 +281,7 @@ impl Desk {
         let tools = row()
             .gap_2()
             .flex_shrink_0()
-            .child(label("检测结果"))
+            .child(label(tr("检测结果")))
             .child(
                 muted(subtitle)
                     .text_size(px(11.))
@@ -293,38 +301,50 @@ impl Desk {
                     14.,
                     if show { BLUE } else { MUTED },
                 ))
-                .child(muted("只看命中")),
+                .child(muted(tr("只看命中"))),
             )
             .child(
                 segments()
-                    .child(segment("rank-bytes", "内存 ↓", !order, c, |s, _, _| {
-                        s.analysis.by_members = false;
-                        s.analysis.rank()
-                    }))
-                    .child(segment("rank-count", "元素 ↓", order, c, |s, _, _| {
-                        s.analysis.by_members = true;
-                        s.analysis.rank()
-                    })),
+                    .child(segment(
+                        "rank-bytes",
+                        tr("内存 ↓"),
+                        !order,
+                        c,
+                        |s, _, _| {
+                            s.analysis.by_members = false;
+                            s.analysis.rank()
+                        },
+                    ))
+                    .child(segment(
+                        "rank-count",
+                        tr("元素 ↓"),
+                        order,
+                        c,
+                        |s, _, _| {
+                            s.analysis.by_members = true;
+                            s.analysis.rank()
+                        },
+                    )),
             );
         body = body.child(tools);
         let mut table = frame().flex_1().child(
             table_header()
-                .child(column("类型", 54.))
-                .child(muted("Key / 来源节点").flex_1().text_size(px(11.)))
-                .child(column("估算内存", 107.).text_right())
-                .child(column("长度 / 元素", 99.).text_right())
-                .child(column("采样时 TTL", 76.).text_right())
+                .child(column(tr("类型"), 54.))
+                .child(muted(tr("Key / 来源节点")).flex_1().text_size(px(11.)))
+                .child(column(tr("估算内存"), 107.).text_right())
+                .child(column(tr("长度 / 元素"), 99.).text_right())
+                .child(column(tr("采样时 TTL"), 76.).text_right())
                 .child(div().w(px(22.))),
         );
         if state.ranked.is_empty() {
             table = table.child(empty(
                 "scan-search",
                 if show {
-                    "没有命中阈值的 Key"
+                    tr("没有命中阈值的 Key")
                 } else {
-                    "暂无可显示的 Key"
+                    tr("暂无可显示的 Key")
                 },
-                "请检查模式、阈值和当前用户的读取权限。",
+                tr("请检查模式、阈值和当前用户的读取权限。"),
             ));
         } else {
             let list = uniform_list(
@@ -347,7 +367,7 @@ impl Desk {
         let key = sample.key.clone();
         let name = navigation::display_key(&key);
         let ttl = match sample.ttl {
-            Some(-1) => "永久".into(),
+            Some(-1) => tr("永久").into(),
             other => elapsed(other.and_then(|n| u64::try_from(n).ok())),
         };
         let length = if sample.kind == "string" {
@@ -362,13 +382,14 @@ impl Desk {
             && sample
                 .members()
                 .is_some_and(|v| v >= report.options.min_members);
-        let details = format!(
+        let details = tf!(
             "{}   ·   {}   ·   {}\n点击打开 Key",
+            "{}   ·   {}   ·   {}\nClick to open key",
             name,
             sample.node,
             sample
                 .memory
-                .map_or_else(|| "内存不可用".into(), |n| format!("{n} B"))
+                .map_or_else(|| tr("内存不可用").into(), |n| format!("{n} B"))
         );
         clickable(format!("open-sample-{i}"), c, move |s, w, c| {
             s.tab = Tab::Data;
@@ -391,7 +412,7 @@ impl Desk {
                     row()
                         .gap_1()
                         .child(mono(name).truncate().text_size(px(12.)))
-                        .when(hit, |r| r.child(badge("大 Key", AMBER))),
+                        .when(hit, |r| r.child(badge(tr("大 Key"), AMBER))),
                 )
                 .child(muted(&sample.node).text_size(px(10.)).truncate()),
         )

@@ -1,5 +1,7 @@
 //! Read-only, bounded sampling. Retain key names and measurements, never values.
 use super::*;
+use desk_core::i18n::tr;
+use desk_core::tf;
 use std::{
     collections::{HashSet, VecDeque},
     sync::{
@@ -33,11 +35,11 @@ impl SurveyOptions {
     pub fn validate(&self) -> Result<()> {
         ensure!(
             (1..=100_000).contains(&self.limit),
-            "扫描上限应在 1 到 100000 之间"
+            tr("扫描上限应在 1 到 100000 之间")
         );
         ensure!(
             self.min_bytes > 0 || self.min_members > 0,
-            "请至少启用一个阈值"
+            tr("请至少启用一个阈值")
         );
         Ok(())
     }
@@ -113,19 +115,19 @@ impl Survey {
             self.measured += 1;
             self.bytes = self.bytes.saturating_add(bytes);
             let lifetime = match sample.ttl {
-                Some(-1) => "永久",
-                Some(0..=3599) => "不足 1 小时",
-                Some(3600..=86399) => "1 小时至 1 天",
-                Some(86400..) => "1 天及以上",
-                _ => "TTL 未知",
+                Some(-1) => tr("永久"),
+                Some(0..=3599) => tr("不足 1 小时"),
+                Some(3600..=86399) => tr("1 小时至 1 天"),
+                Some(86400..) => tr("1 天及以上"),
+                _ => tr("TTL 未知"),
             };
             let prefix = match sample.key.iter().position(|b| *b == b':') {
-                None => "无目录".into(),
+                None => tr("无目录").into(),
                 Some(end) => {
                     let part = &sample.key[..=end];
                     match std::str::from_utf8(part) {
                         Ok(s) if !s.chars().any(char::is_control) => s.to_owned(),
-                        _ => "二进制目录".into(),
+                        _ => tr("二进制目录").into(),
                     }
                 }
             };
@@ -149,7 +151,7 @@ impl Survey {
                     rest.bytes = rest.bytes.saturating_add(v.bytes);
                     rest.keys += v.keys;
                 }
-                rows.push(("其他".into(), rest));
+                rows.push((tr("其他").into(), rest));
             }
             rows
         });
@@ -181,7 +183,7 @@ async fn measure(
         pipe.cmd("TYPE").arg(key.as_ref());
     }
     let types: Vec<Reply<String>> = pipe.ignore_errors().query_async(conn).await?;
-    ensure!(types.len() == keys.len(), "TYPE 响应数量不符");
+    ensure!(types.len() == keys.len(), tr("TYPE 响应数量不符"));
     let mut pending = Vec::new();
     let mut pipe = redis::pipe();
     for (key, raw) in keys.iter().zip(types) {
@@ -214,8 +216,8 @@ async fn measure(
     let values: Vec<Reply<Option<i64>>> = pipe.ignore_errors().query_async(conn).await?;
     let mut values = values.into_iter();
     for (key, kind) in pending {
-        let memory = values.next().context("缺少 MEMORY 响应")?;
-        let ttl = values.next().context("缺少 TTL 响应")?;
+        let memory = values.next().context(tr("缺少 MEMORY 响应"))?;
+        let ttl = values.next().context(tr("缺少 TTL 响应"))?;
         let len = length_command(&kind).map(|op| (op, values.next()));
         if matches!(memory, Ok(None)) || matches!(ttl, Ok(Some(-2))) {
             report.skipped += 1;
@@ -231,7 +233,7 @@ async fn measure(
         let ttl = read("TTL", ttl);
         let length = match len {
             Some((op, n)) => {
-                read(op, n.context("缺少长度响应")?).and_then(|v| u64::try_from(v).ok())
+                read(op, n.context(tr("缺少长度响应"))?).and_then(|v| u64::try_from(v).ok())
             }
             None => None,
         };
@@ -283,11 +285,11 @@ impl SurveySource {
         let mut name_bytes = 0;
         'scan: while let Some((node, mut conn, cursor)) = self.nodes.pop_front() {
             if progress.stopped() {
-                report.partial = Some("已停止");
+                report.partial = Some(tr("已停止"));
                 break;
             }
             if report.rounds >= MAX_ROUNDS {
-                report.partial = Some("已达扫描轮次上限");
+                report.partial = Some(tr("已达扫描轮次上限"));
                 break;
             }
             let pattern = if report.options.pattern.is_empty() {
@@ -318,11 +320,11 @@ impl SurveySource {
                     continue;
                 }
                 if seen.len() >= report.options.limit {
-                    report.partial = Some("已达 Key 上限");
+                    report.partial = Some(tr("已达 Key 上限"));
                     break;
                 }
                 if key.len() > MAX_NAMES - name_bytes {
-                    report.partial = Some("已达名称内存上限");
+                    report.partial = Some(tr("已达名称内存上限"));
                     break;
                 }
                 name_bytes += key.len();
@@ -332,13 +334,16 @@ impl SurveySource {
             }
             for chunk in todo.chunks(BATCH) {
                 if progress.stopped() {
-                    report.partial = Some("已停止");
+                    report.partial = Some(tr("已停止"));
                     break 'scan;
                 }
                 let before = report.rows.len();
                 report.scanned += chunk.len();
                 if let Err(e) = measure(&node, &mut conn, chunk, &mut report).await {
-                    report.warn(format!("{node} · 元数据读取失败 · {e:#}"));
+                    report.warn(tf!(
+                        "{node} · 元数据读取失败 · {e:#}",
+                        "{node} · Metadata read failed · {e:#}"
+                    ));
                     report.rows.truncate(before);
                     report.skipped = report.scanned - before;
                     progress.scanned.store(report.scanned, Ordering::Relaxed);
@@ -350,7 +355,7 @@ impl SurveySource {
                 self.nodes.push_back((node, conn, next));
             }
             if report.scanned >= report.options.limit && !self.nodes.is_empty() {
-                report.partial = Some("已达 Key 上限");
+                report.partial = Some(tr("已达 Key 上限"));
             }
             if report.partial.is_some() {
                 break;
@@ -360,7 +365,7 @@ impl SurveySource {
             }
         }
         if report.partial.is_none() && !report.warnings.is_empty() {
-            report.partial = Some("部分数据不可用");
+            report.partial = Some(tr("部分数据不可用"));
         }
         report.aggregate();
         Ok(report)

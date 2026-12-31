@@ -1,5 +1,7 @@
 use super::operations_view::{elapsed, empty, frame, metric, notice, strip, table_header};
 use super::*;
+use desk_core::i18n::tr;
+use desk_core::tf;
 use desk_redis_client::StreamPage;
 
 fn wait(ms: u64) -> String {
@@ -43,7 +45,11 @@ impl Desk {
                 )
                 .child(btn(
                     "stream-open",
-                    if v.running { "读取中…" } else { "查询" },
+                    if v.running {
+                        tr("读取中…")
+                    } else {
+                        tr("查询")
+                    },
                     true,
                     c,
                     |s, _, c| s.query_stream(c),
@@ -52,7 +58,7 @@ impl Desk {
                     r.child(tool(
                         "refresh-stream",
                         "refresh-cw",
-                        "刷新当前页",
+                        tr("刷新当前页"),
                         MUTED,
                         c,
                         |s, _, _| {
@@ -61,7 +67,7 @@ impl Desk {
                             }
                         },
                     ))
-                    .child(muted(format!("更新于 {}", v.updated)))
+                    .child(muted(tf!("更新于 {}", "Updated {}", v.updated)))
                 }),
         );
         if let Some(e) = &v.error {
@@ -72,43 +78,47 @@ impl Desk {
         }
         let Some(page) = &v.page else {
             return body.child(frame().flex_1().child(if v.running {
-                empty("refresh-cw", "正在读取消费组", "")
+                empty("refresh-cw", tr("正在读取消费组"), "")
             } else {
                 empty(
                     "layers",
-                    "查看 Stream 消费情况",
-                    "输入完整 Key，或从数据浏览的 Stream 详情进入消费管理",
+                    tr("查看 Stream 消费情况"),
+                    tr("输入完整 Key，或从数据浏览的 Stream 详情进入消费管理"),
                 )
             }));
         };
         if !v.matching(c) {
             return body.child(frame().flex_1().child(empty(
                 "search",
-                "等待查询",
-                "按 Enter 查询当前 Key",
+                tr("等待查询"),
+                tr("按 Enter 查询当前 Key"),
             )));
         }
         let Some(group) = page.selected() else {
             return body.child(frame().flex_1().child(empty(
                 "users-round",
-                "此 Stream 还没有消费组",
-                "可在数据浏览的 Stream 详情中创建消费组",
+                tr("此 Stream 还没有消费组"),
+                tr("可在数据浏览的 Stream 详情中创建消费组"),
             )));
         };
         body.child(
             strip()
-                .child(metric("消费者", group.consumers.to_string(), BLUE))
-                .child(divider())
-                .child(metric("待确认 · Pending", group.pending.to_string(), AMBER))
+                .child(metric(tr("消费者"), group.consumers.to_string(), BLUE))
                 .child(divider())
                 .child(metric(
-                    "未投递 · Lag",
+                    tr("待确认 · Pending"),
+                    group.pending.to_string(),
+                    AMBER,
+                ))
+                .child(divider())
+                .child(metric(
+                    tr("未投递 · Lag"),
                     group.lag.map_or("—".to_string(), |n| n.to_string()),
                     GREEN,
                 ))
                 .child(divider())
                 .child(
-                    metric("最后投递 ID", group.last_id.clone(), FG)
+                    metric(tr("最后投递 ID"), group.last_id.clone(), FG)
                         .flex_1()
                         .min_w(px(224.)),
                 ),
@@ -177,9 +187,9 @@ impl Desk {
                         let member = p.consumers.get(i)?;
                         let name = display_key(&member.name);
                         let selected = p.query.consumer.as_ref() == Some(&member.name);
-                        let mut desc = format!("空闲 {}", wait(member.idle_ms));
+                        let mut desc = tf!("空闲 {}", "Idle {}", wait(member.idle_ms));
                         if let Some(ms) = member.inactive_ms {
-                            desc.push_str(&format!(" · 未活跃 {}", wait(ms)));
+                            desc.push_str(&tf!(" · 未活跃 {}", " · Inactive {}", wait(ms)));
                         }
                         let tip = format!("{name}\n{desc}");
                         Some(
@@ -225,29 +235,31 @@ impl Desk {
             .child(
                 frame()
                     .h(relative(0.39))
-                    .child(line("消费组", page.groups.len()))
+                    .child(line(tr("消费组"), page.groups.len()))
                     .child(groups),
             )
             .child(
                 frame()
                     .flex_1()
                     .child(
-                        line("消费者", page.consumers.len()).child(spacer()).child(
-                            clickable("consumers-all", c, |s, _, _| {
-                                if let Some(p) = &s.consumers.page {
-                                    let mut q = p.query.clone();
-                                    q.consumer = None;
-                                    q.start = None;
-                                    s.load_stream(q);
-                                }
-                            })
-                            .text_color(palette::rgb(BLUE))
-                            .text_size(px(12.))
-                            .child("全部"),
-                        ),
+                        line(tr("消费者"), page.consumers.len())
+                            .child(spacer())
+                            .child(
+                                clickable("consumers-all", c, |s, _, _| {
+                                    if let Some(p) = &s.consumers.page {
+                                        let mut q = p.query.clone();
+                                        q.consumer = None;
+                                        q.start = None;
+                                        s.load_stream(q);
+                                    }
+                                })
+                                .text_color(palette::rgb(BLUE))
+                                .text_size(px(12.))
+                                .child(tr("全部")),
+                            ),
                     )
                     .when(page.consumers.is_empty(), |el| {
-                        el.child(muted("尚无消费者").p_3())
+                        el.child(muted(tr("尚无消费者")).p_3())
                     })
                     .child(consumers),
             )
@@ -275,11 +287,11 @@ impl Desk {
                     .gap_2()
                     .px_3()
                     .flex_shrink_0()
-                    .child(label("待确认消息"))
+                    .child(label(tr("待确认消息")))
                     .child(muted(info).flex_1().truncate())
                     .when(!v.back.is_empty(), |r| {
                         r.child(
-                            btn("pending-prev", "上一页", false, c, |s, _, _| {
+                            btn("pending-prev", tr("上一页"), false, c, |s, _, _| {
                                 if let Some(q) = s.consumers.page.as_ref().map(|p| p.query.clone())
                                     && let Some(start) = s.consumers.back.last().cloned()
                                 {
@@ -289,10 +301,10 @@ impl Desk {
                             .px_2(),
                         )
                     })
-                    .child(muted(format!("第 {} 页", v.back.len() + 1)))
+                    .child(muted(tf!("第 {} 页", "Page {}", v.back.len() + 1)))
                     .when(page.next.is_some(), |r| {
                         r.child(
-                            btn("pending-next", "下一页", false, c, |s, _, _| {
+                            btn("pending-next", tr("下一页"), false, c, |s, _, _| {
                                 if let Some(p) = &s.consumers.page {
                                     let mut q = p.query.clone();
                                     q.start = p.next.clone();
@@ -322,18 +334,18 @@ impl Desk {
                         .gap_2()
                         .w(px(198.))
                         .child(check(all))
-                        .child(muted("消息 ID")),
+                        .child(muted(tr("消息 ID"))),
                     )
-                    .child(muted("当前消费者").flex_1())
-                    .child(muted("空闲时间").w(px(88.)))
-                    .child(muted("投递次数").w(px(64.)))
-                    .child(muted("内容").w(px(32.))),
+                    .child(muted(tr("当前消费者")).flex_1())
+                    .child(muted(tr("空闲时间")).w(px(88.)))
+                    .child(muted(tr("投递次数")).w(px(64.)))
+                    .child(muted(tr("内容")).w(px(32.))),
             );
         if page.entries.is_empty() {
             panel = panel.child(empty(
                 "check-check",
-                "暂无待确认消息",
-                "可刷新查看最新投递情况",
+                tr("暂无待确认消息"),
+                tr("可刷新查看最新投递情况"),
             ));
         } else {
             panel = panel.child(
@@ -389,7 +401,7 @@ impl Desk {
                                             tool(
                                                 "entry-view",
                                                 "file-text",
-                                                "只读查看消息",
+                                                tr("只读查看消息"),
                                                 BLUE,
                                                 c,
                                                 move |s, _, _| s.entry_detail(i),
@@ -417,13 +429,13 @@ impl Desk {
                         row()
                             .px_3()
                             .gap_2()
-                            .child(badge("只读", GREEN))
+                            .child(badge(tr("只读"), GREEN))
                             .child(mono(id.clone()))
                             .child(spacer())
                             .child(tool(
                                 "close-entry",
                                 "x",
-                                "关闭预览",
+                                tr("关闭预览"),
                                 MUTED,
                                 c,
                                 |s, _, _| s.consumers.detail = None,
@@ -441,9 +453,9 @@ impl Desk {
                 .border_t_1()
                 .border_color(palette::rgb(EDGE))
                 .flex_shrink_0()
-                .child(muted(format!("已选 {n} 条")))
+                .child(muted(tf!("已选 {n} 条", "{n} selected")))
                 .child(
-                    btn("ack", "确认消息", false, c, |s, w, c| {
+                    btn("ack", tr("确认消息"), false, c, |s, w, c| {
                         s.review_stream(false, w, c)
                     })
                     .px_2()
@@ -456,16 +468,16 @@ impl Desk {
                         .min_w_0()
                         .child(Input::new(&v.target).text_size(px(12.))),
                 )
-                .child(muted("最小空闲"))
+                .child(muted(tr("最小空闲")))
                 .child(
                     div().w(px(80.)).child(
                         Input::new(&v.seconds)
-                            .suffix(muted("秒"))
+                            .suffix(muted(tr("秒")))
                             .text_size(px(12.)),
                     ),
                 )
                 .child(
-                    btn("reassign", "重新分配", true, c, |s, w, c| {
+                    btn("reassign", tr("重新分配"), true, c, |s, w, c| {
                         s.review_stream(true, w, c)
                     })
                     .px_2()

@@ -2,6 +2,8 @@
 //! only identifies a connection on the exact node that reported it.
 use super::*;
 use desk_core::APP_NAME;
+use desk_core::i18n::tr;
+use desk_core::tf;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Peer {
@@ -28,42 +30,42 @@ impl Peer {
 
     pub fn protected(&self) -> Option<&'static str> {
         if self.caller == Some(self.id) {
-            Some("当前连接")
+            Some(tr("当前连接"))
         } else if self.caller.is_none() {
-            Some("无法核对自身 ID")
+            Some(tr("无法核对自身 ID"))
         } else if self.is_workspace() {
-            Some("工作区连接")
+            Some(tr("工作区连接"))
         } else if self.flags.contains(['M', 'S', 'O']) {
-            Some("复制或监控连接")
+            Some(tr("复制或监控连接"))
         } else if self.flags.is_empty() || self.id == 0 || self.db.is_none() {
-            Some("身份信息不完整")
+            Some(tr("身份信息不完整"))
         } else {
             None
         }
     }
     pub fn category(&self) -> &'static str {
         if self.caller == Some(self.id) {
-            "当前连接"
+            tr("当前连接")
         } else if self.is_workspace() {
-            "工作区"
+            tr("工作区")
         } else if self.flags.contains('M') {
-            "主节点"
+            tr("主节点")
         } else if self.flags.contains('S') {
-            "副本"
+            tr("副本")
         } else if self.flags.contains('O') {
-            "监控"
+            tr("监控")
         } else if self.flags.contains('b') {
-            "阻塞"
+            tr("阻塞")
         } else if self.flags.contains('P') || self.subscriptions > 0 {
-            "订阅"
+            tr("订阅")
         } else {
-            "普通"
+            tr("普通")
         }
     }
     fn check_target(&self, latest: &Self) -> Result<()> {
         ensure!(
             self.protected().is_none() && latest.protected().is_none(),
-            "此连接受保护"
+            tr("此连接受保护")
         );
         ensure!(
             self.node == latest.node
@@ -74,7 +76,7 @@ impl Peer {
                 && self.name == latest.name
                 && self.db == latest.db
                 && self.category() == latest.category(),
-            "连接信息已变化，请刷新后重新选择"
+            tr("连接信息已变化，请刷新后重新选择")
         );
         Ok(())
     }
@@ -134,14 +136,16 @@ async fn list_node(node: &str, conn: &mut Conn) -> Result<PeerList> {
         }
     }
     if invalid > 0 {
-        result
-            .warnings
-            .push(format!("{node} · 已跳过 {invalid} 条不完整记录"));
+        result.warnings.push(tf!(
+            "{node} · 已跳过 {invalid} 条不完整记录",
+            "{node} · Skipped {invalid} incomplete entries"
+        ));
     }
     if caller.is_none() {
-        result
-            .warnings
-            .push(format!("{node} · 缺少 CLIENT ID，禁用断开操作"));
+        result.warnings.push(tf!(
+            "{node} · 缺少 CLIENT ID，禁用断开操作",
+            "{node} · Missing CLIENT ID. Disconnect disabled."
+        ));
     }
     Ok(result)
 }
@@ -176,17 +180,17 @@ impl Client {
         result
     }
     pub async fn disconnect_peer(&mut self, peer: &Peer) -> Result<()> {
-        ensure!(peer.protected().is_none(), "此连接受保护");
+        ensure!(peer.protected().is_none(), tr("此连接受保护"));
         let node = self
             .nodes
             .get_mut(&peer.node)
-            .context("来源节点已改变，请刷新")?;
+            .context(tr("来源节点已改变，请刷新"))?;
         let list = list_node(&peer.node, &mut node.conn).await?;
         let row = list
             .rows
             .iter()
             .find(|p| p.id == peer.id)
-            .context("目标已离线，请刷新列表")?;
+            .context(tr("目标已离线，请刷新列表"))?;
         peer.check_target(row)?;
         let killed = cmd("CLIENT")
             .arg("KILL")
@@ -200,12 +204,12 @@ impl Client {
             .await
             .map_err(|e| {
                 if e.is_timeout() || e.is_io_error() {
-                    anyhow::anyhow!("断开结果未知，请刷新核对")
+                    anyhow::anyhow!(crate::recovery::UnknownOutcome("断开结果未知，请刷新核对"))
                 } else {
                     e.into()
                 }
             })?;
-        ensure!(killed == 1, "目标已离线或状态已变化，请刷新列表");
+        ensure!(killed == 1, tr("目标已离线或状态已变化，请刷新列表"));
         Ok(())
     }
 }

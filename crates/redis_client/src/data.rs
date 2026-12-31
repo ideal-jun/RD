@@ -1,6 +1,8 @@
 //! Adds and updates never reconstruct a collection from a partial page.
 use super::*;
 use desk_core::Risk;
+use desk_core::i18n::tr;
+use desk_core::tf;
 
 pub const TYPES: [&str; 7] = ["string", "hash", "list", "set", "zset", "stream", "json"];
 const PAGE: u64 = 50;
@@ -91,22 +93,34 @@ pub struct HashEdit {
 }
 
 fn validate_patch(rows: &[HashEdit]) -> Result<()> {
-    ensure!((1..=1000).contains(&rows.len()), "一次可保存 1 到 1000 项");
+    ensure!(
+        (1..=1000).contains(&rows.len()),
+        tr("一次可保存 1 到 1000 项")
+    );
     let mut seen = std::collections::HashSet::new();
     let mut size = 0;
     for (i, r) in rows.iter().enumerate() {
         ensure!(
             !r.field.is_empty() && seen.insert(&r.field),
-            "第 {} 行字段名为空或重复",
-            i + 1
+            tf!(
+                "第 {} 行字段名为空或重复",
+                "Missing or duplicate field on row {}",
+                i + 1
+            )
         );
         ensure!(
             r.value.len() <= PREVIEW && !r.value.contains(['\0', '\r']),
-            "第 {} 行的值过大或含不支持的控制字符",
-            i + 1
+            tf!(
+                "第 {} 行的值过大或含不支持的控制字符",
+                "Row {} too large or contains control characters",
+                i + 1
+            )
         );
         size += r.field.len() + r.value.len();
-        ensure!(size <= 8 * 1024 * 1024, "本批内容超过 8 MiB，请分批提交");
+        ensure!(
+            size <= 8 * 1024 * 1024,
+            tr("本批内容超过 8 MiB，请分批提交")
+        );
     }
     Ok(())
 }
@@ -121,7 +135,10 @@ async fn queue_hash_patch(
 ) -> Result<HashMap<String, Option<String>>> {
     let names: Vec<_> = rows.iter().map(|r| r.field.as_str()).collect();
     let values: Vec<Option<Vec<u8>>> = cmd("HMGET").arg(key).arg(&names).query_async(c).await?;
-    ensure!(values.len() == rows.len(), "未能读取全部字段，已取消保存");
+    ensure!(
+        values.len() == rows.len(),
+        tr("未能读取全部字段，已取消保存")
+    );
     // Return the watched version for explicit per-row discard. Do not
     // rebase a pending edit just because a save attempt found a conflict.
     let mut conflicts = HashMap::new();
@@ -151,7 +168,10 @@ async fn queue_hash_patch(
         {
             Ok(ttls) => ttls.into_iter().any(|ttl| ttl >= 0),
             Err(e) if e.to_string().contains("unknown command") => false,
-            Err(e) => bail!("无法检查字段过期时间，已取消保存 · {e}"),
+            Err(e) => bail!(tf!(
+                "无法检查字段过期时间，已取消保存 · {e}",
+                "Cannot check field expiry. Save canceled · {e}"
+            )),
         }
     } else {
         false
@@ -180,8 +200,8 @@ pub struct DraftRow {
 
 fn message_pairs(text: &str) -> Result<Vec<[String; 2]>> {
     let pairs: Vec<[String; 2]> =
-        serde_json::from_str(text).context(r#"请输入字段数组，例如 [["name","value"]]"#)?;
-    ensure!(!pairs.is_empty(), "消息不能为空");
+        serde_json::from_str(text).context(tr("请输入字段数组，例如 [[\"name\",\"value\"]]"))?;
+    ensure!(!pairs.is_empty(), tr("消息不能为空"));
     Ok(pairs)
 }
 
@@ -189,42 +209,54 @@ fn message_pairs(text: &str) -> Result<Vec<[String; 2]>> {
 // roll back a subsequent ZREM after a failed ZADD. Reject underflow and
 // send the parsed number, never an unchecked user-supplied score literal.
 fn score(text: &str) -> Result<f64> {
-    let value = text.parse::<f64>().context("分数无效")?;
+    let value = text.parse::<f64>().context(tr("分数无效"))?;
     let mantissa = text.split(['e', 'E']).next().unwrap_or_default();
     let underflow = value == 0.0 && mantissa.bytes().any(|b| matches!(b, b'1'..=b'9'));
-    ensure!(value.is_finite() && !underflow, "分数超出有效范围");
+    ensure!(value.is_finite() && !underflow, tr("分数超出有效范围"));
     Ok(value)
 }
 
 /// Validate a complete draft before it can be submitted or written. Duplicates
 /// in HSET/SADD/ZADD would otherwise silently collapse distinct editor rows.
 pub fn validate_rows(kind: &str, rows: &[DraftRow]) -> Result<()> {
-    ensure!(!rows.is_empty(), "请至少添加一行");
+    ensure!(!rows.is_empty(), tr("请至少添加一行"));
     let mut seen = HashMap::new();
     for (i, row) in rows.iter().enumerate() {
         let n = i + 1;
         match kind {
             "hash" | "set" | "zset" => {
                 let label = if kind == "hash" {
-                    "字段名"
+                    tr("字段名")
                 } else {
-                    "成员"
+                    tr("成员")
                 };
-                ensure!(!row.field.is_empty(), "第 {n} 行请填写{label}");
+                ensure!(
+                    !row.field.is_empty(),
+                    tf!("第 {n} 行请填写{label}", "Row {n} requires {label}")
+                );
                 if let Some(first) = seen.insert(&row.field, n) {
-                    bail!("第 {n} 行{label}与第 {first} 行重复");
+                    bail!(tf!(
+                        "第 {n} 行{label}与第 {first} 行重复",
+                        "Row {n} · {label} duplicates row {first}"
+                    ));
                 }
                 if kind == "zset" {
-                    score(&row.text).with_context(|| format!("第 {n} 行分数须为有效数字"))?;
+                    score(&row.text).with_context(|| {
+                        tf!("第 {n} 行分数须为有效数字", "Invalid score on row {n}")
+                    })?;
                 }
             }
             // Lists may contain repeated values and empty strings.
             "list" => {}
             "stream" => {
-                message_pairs(&row.text)
-                    .with_context(|| format!("第 {n} 行须为非空的字段值对数组"))?;
+                message_pairs(&row.text).with_context(|| {
+                    tf!(
+                        "第 {n} 行须为非空的字段值对数组",
+                        "Row {n} requires a non-empty array of field-value pairs"
+                    )
+                })?;
             }
-            _ => bail!("该类型不支持多行写入"),
+            _ => bail!(tr("该类型不支持多行写入")),
         }
     }
     Ok(())
@@ -244,7 +276,10 @@ async fn occupied(c: &mut Conn, key: &[u8], kind: &str, rows: &[DraftRow]) -> Re
         checks.cmd(op).arg(key).arg(&row.field);
     }
     let values: Vec<Value> = checks.query_async(c).await?;
-    ensure!(values.len() == rows.len(), "无法完成重复检查，已取消添加");
+    ensure!(
+        values.len() == rows.len(),
+        tr("无法完成重复检查，已取消添加")
+    );
     let mut conflicts = Vec::new();
     for (i, v) in values.iter().enumerate() {
         let exists = if kind == "zset" {
@@ -287,7 +322,7 @@ fn queue_rows(
             }
             return Ok(());
         }
-        _ => bail!("该类型不支持多行写入"),
+        _ => bail!(tr("该类型不支持多行写入")),
     };
     pipe.cmd(command).arg(key);
     for row in rows {
@@ -496,7 +531,7 @@ async fn current(c: &mut Conn, key: &[u8], ty: &str, field: &str) -> Result<Opti
                 .await?
                 .then(|| field.as_bytes().to_vec()));
         }
-        _ => bail!("该类型不支持原地编辑"),
+        _ => bail!(tr("该类型不支持原地编辑")),
     };
     q.arg(key);
     q.arg(if ty == "json" {
@@ -547,7 +582,7 @@ impl Client {
         use MemberMode::{Browse, Descending, Exact, Range, Value as ByValue};
         let mut next = None;
         let ty = doc.kind.as_str();
-        ensure!(ty != "none", "Key 已不存在");
+        ensure!(ty != "none", tr("Key 已不存在"));
         ensure!(
             matches!(
                 (ty, mode),
@@ -557,7 +592,7 @@ impl Client {
                     | ("zset", Descending)
                     | ("stream", Range)
             ),
-            "Key 类型已变化，请清空筛选后刷新"
+            tr("Key 类型已变化，请清空筛选后刷新")
         );
         match ty {
             "zset" if mode == Exact => {
@@ -584,7 +619,7 @@ impl Client {
                     filter
                         .trim()
                         .parse::<i64>()
-                        .context("请输入列表索引，例如 0 或 -1")?
+                        .context(tr("请输入列表索引，例如 0 或 -1"))?
                         .to_string()
                 } else {
                     filter.clone()
@@ -607,7 +642,7 @@ impl Client {
             "json" => {
                 let data = current(&mut c, &key, "json", &filter)
                     .await?
-                    .context("路径不存在")?;
+                    .context(tr("路径不存在"))?;
                 doc.rows.push(row(filter.as_bytes().to_vec(), data));
             }
             "hash" | "set" => {
@@ -682,7 +717,8 @@ impl Client {
                                     .push(row((start + i).to_string().into_bytes(), first));
                             }
                         } else {
-                            doc.rows.push(row(first, items.next().context("缺少分数")?));
+                            doc.rows
+                                .push(row(first, items.next().context(tr("缺少分数"))?));
                         }
                     }
                     if !doc.rows.is_empty() || mode != ByValue {
@@ -698,7 +734,7 @@ impl Client {
                 let end = bounds.next().unwrap_or("+");
                 ensure!(
                     bounds.next().is_none(),
-                    "请输入起始 ID 和可选的结束 ID，以空格分隔"
+                    tr("请输入起始 ID 和可选的结束 ID，以空格分隔")
                 );
                 let list: Vec<Value> = cmd("XRANGE")
                     .arg(&key)
@@ -729,10 +765,12 @@ impl Client {
                 }
                 match stream_groups(&mut c, &key).await {
                     Ok(groups) => doc.groups = groups.iter().map(GroupInfo::summary).collect(),
-                    Err(e) => doc.groups.push(format!("消费组不可用 · {e}")),
+                    Err(e) => doc
+                        .groups
+                        .push(tf!("消费组不可用 · {e}", "Group unavailable · {e}")),
                 }
             }
-            other => bail!("暂不支持 {other} 类型"),
+            other => bail!(tf!("暂不支持 {other} 类型", "Unsupported type: {other}")),
         }
         doc.key = key;
         doc.next = next;
@@ -770,7 +808,7 @@ impl Client {
         if let Action::PatchHash(rows) = &m.action {
             ensure!(
                 m.kind == "hash" && m.ttl.is_none(),
-                "表格仅可修改 Hash 字段"
+                tr("表格仅可修改 Hash 字段")
             );
             validate_patch(rows)?;
         }
@@ -780,9 +818,9 @@ impl Client {
         if let Action::AppendRows(_, position) = &m.action {
             ensure!(
                 *position != InsertAt::Head || m.kind == "list",
-                "只有 List 可以头部插入"
+                tr("只有 List 可以头部插入")
             );
-            ensure!(m.ttl.is_none(), "追加元素不能修改 Key 的 TTL");
+            ensure!(m.ttl.is_none(), tr("追加元素不能修改 Key 的 TTL"));
         }
         // WATCH is connection-local. Never share this connection with browsing or console requests.
         let addr = self.address(&m.key)?;
@@ -803,7 +841,7 @@ impl Client {
         let ty = kind(&cmd("TYPE").arg(key).query_async::<String>(c).await?);
         let create = m.action.is_create();
         if create {
-            ensure!(ty == "none", "目标 Key 已存在，未覆盖")
+            ensure!(ty == "none", tr("目标 Key 已存在，未覆盖"))
         } else if ty == "none" {
             return Ok(Saved::Missing);
         } else if ty != m.kind
@@ -817,7 +855,10 @@ impl Client {
                         | Action::Expire(_)
                 ))
         {
-            return Ok(Saved::Conflict(format!("类型已变为 {ty}")));
+            return Ok(Saved::Conflict(tf!(
+                "类型已变为 {ty}",
+                "Type changed to {ty}"
+            )));
         }
         if let Action::AppendRows(rows, _) = &m.action {
             let conflicts = occupied(c, key, &ty, rows).await?;
@@ -829,18 +870,23 @@ impl Client {
             m.action,
             Action::Update | Action::Remove | Action::Rename(_)
         ) {
-            let original = m.original.as_deref().context("缺少编辑原值，请重新读取")?;
-            ensure!(original.len() <= PREVIEW, "部分预览不可保存");
+            let original = m
+                .original
+                .as_deref()
+                .context(tr("缺少编辑原值，请重新读取"))?;
+            ensure!(original.len() <= PREVIEW, tr("部分预览不可保存"));
             let latest = current(c, key, &m.kind, &m.field).await?;
             if latest.as_deref() != Some(original.as_bytes()) {
                 // Only an exact editable value can become a new comparison
                 // baseline. Never substitute a diagnostic or lossy UTF-8.
                 return Ok(match latest {
-                    None => Saved::Conflict("成员或路径已删除".into()),
-                    Some(v) if v.len() > PREVIEW => Saved::Conflict("最新值超过预览上限".into()),
+                    None => Saved::Conflict(tr("成员或路径已删除").into()),
+                    Some(v) if v.len() > PREVIEW => {
+                        Saved::Conflict(tr("最新值超过预览上限").into())
+                    }
                     Some(v) => match String::from_utf8(v) {
                         Ok(s) if !s.contains(['\0', '\r']) => Saved::Changed(s),
-                        _ => Saved::Conflict("最新值为二进制内容".into()),
+                        _ => Saved::Conflict(tr("最新值为二进制内容").into()),
                     },
                 });
             }
@@ -848,7 +894,7 @@ impl Client {
         if m.action == Action::Append && matches!(ty.as_str(), "hash" | "zset" | "set") {
             ensure!(
                 current(c, key, &ty, &m.field).await?.is_none(),
-                "该成员已存在，请选中后修改"
+                tr("该成员已存在，请选中后修改")
             );
         }
         let mut pipe = redis::pipe();
@@ -871,20 +917,20 @@ impl Client {
             Action::Rename(ref name) => {
                 ensure!(
                     ty == "zset" && !name.is_empty() && name != f,
-                    "请填写新的成员名"
+                    tr("请填写新的成员名")
                 );
                 ensure!(
                     current(c, key, "zset", name).await?.is_none(),
-                    "同名成员已存在，操作已取消"
+                    tr("同名成员已存在，操作已取消")
                 );
                 pipe.cmd("ZADD").arg(key).arg("NX").arg(score(t)?).arg(name);
                 pipe.cmd("ZREM").arg(key).arg(f);
             }
             Action::CopyToDb(ref target, db) => {
-                ensure!(self.p.mode != Mode::Cluster, "Cluster 仅支持 DB 0");
+                ensure!(self.p.mode != Mode::Cluster, tr("Cluster 仅支持 DB 0"));
                 ensure!(
                     db != self.p.db && db <= i32::MAX as u32,
-                    "请指定另一个有效 DB"
+                    tr("请指定另一个有效 DB")
                 );
                 // COPY keeps the absolute expiry and never changes the selected DB.
                 // Without REPLACE a concurrent destination write wins.
@@ -893,12 +939,15 @@ impl Client {
             Action::RenameKey(ref target) | Action::CloneKey(ref target) => {
                 ensure!(
                     !target.is_empty() && target.as_bytes() != key,
-                    "请输入不同的目标 Key 名称"
+                    tr("请输入不同的目标 Key 名称")
                 );
                 ensure!(
                     self.p.mode != Mode::Cluster
                         || Slot::for_key(key) == Slot::for_key(target.as_bytes()),
-                    "集群模式要求源 Key 与目标 Key 在同一哈希槽，可使用相同的 {{tag}}"
+                    tf!(
+                        "集群模式要求源 Key 与目标 Key 在同一哈希槽，可使用相同的 {{tag}}",
+                        "Cluster requires both keys in one slot. Use the same {{tag}}."
+                    )
                 );
                 let command = if matches!(m.action, Action::RenameKey(_)) {
                     "RENAMENX"
@@ -915,7 +964,7 @@ impl Client {
                         let (now, _): (i64, i64) = cmd("TIME").query_async(c).await?;
                         ensure!(
                             (1..=i32::MAX as i64).contains(&timestamp.saturating_sub(now)),
-                            "目标时间须晚于 Redis 服务器当前时间，请核对时钟"
+                            tr("目标时间须晚于 Redis 服务器当前时间，请核对时钟")
                         );
                         pipe.cmd("EXPIREAT").arg(key).arg(timestamp);
                     }
@@ -925,21 +974,21 @@ impl Client {
                     Expiry::After(seconds) | Expiry::Extend(seconds) => {
                         ensure!(
                             (1..=i32::MAX as u64).contains(seconds),
-                            "TTL 应为 1 到 2147483647 秒"
+                            tr("TTL 应为 1 到 2147483647 秒")
                         );
                         let base = if matches!(expiry, Expiry::Extend(_)) {
                             let left = cmd("PTTL").arg(key).query_async::<i64>(c).await?;
                             if left == -2 {
                                 return Ok(Saved::Missing);
                             }
-                            ensure!(left >= 0, "永久 Key 无需延长，请设置新的过期时间");
+                            ensure!(left >= 0, tr("永久 Key 无需延长，请设置新的过期时间"));
                             left
                         } else {
                             0
                         };
                         let ms = base
                             .checked_add((*seconds as i64) * 1000)
-                            .context("过期时间过长")?;
+                            .context(tr("过期时间过长"))?;
                         pipe.cmd("PEXPIRE").arg(key).arg(ms);
                     }
                 }
@@ -953,7 +1002,7 @@ impl Client {
                     "hash" => "HDEL",
                     "zset" => "ZREM",
                     "set" => "SREM",
-                    _ => bail!("不支持删除此项"),
+                    _ => bail!(tr("不支持删除此项")),
                 };
                 pipe.cmd(verb).arg(key).arg(f);
                 // Redis removes the key together with its last member.
@@ -961,7 +1010,7 @@ impl Client {
                 pipe.cmd("TYPE").arg(key);
             }
             Action::GroupAdd | Action::GroupDelete => {
-                ensure!(ty == "stream" && !f.is_empty(), "请填写消费组名称");
+                ensure!(ty == "stream" && !f.is_empty(), tr("请填写消费组名称"));
                 if m.action == Action::GroupAdd {
                     pipe.cmd("XGROUP").arg("CREATE").arg(key).arg(f).arg("$");
                 } else {
@@ -984,7 +1033,7 @@ impl Client {
                         !path.contains(['*', '?', '@', ',', ':', '$'])
                             && !path.contains("..")
                             && path.starts_with('.'),
-                        "保存请使用单一路径，例如 .user.name"
+                        tr("保存请使用单一路径，例如 .user.name")
                     );
                     pipe.cmd("JSON.SET").arg(key).arg(path).arg(t);
                 }
@@ -1009,7 +1058,10 @@ impl Client {
                                     .arg(t);
                             }
                             Err(e) if !e.to_string().contains("unknown command") => {
-                                bail!("无法检查字段过期时间，已取消保存 · {e}")
+                                bail!(tf!(
+                                    "无法检查字段过期时间，已取消保存 · {e}",
+                                    "Cannot check field expiry. Save canceled · {e}"
+                                ))
                             }
                             _ => {
                                 pipe.cmd("HSET").arg(key).arg(f).arg(t);
@@ -1035,13 +1087,13 @@ impl Client {
                     pipe.cmd("ZADD").arg(key).arg(score(t)?).arg(f);
                 }
                 "stream" => queue_message(&mut pipe, key, t)?,
-                _ => bail!("不支持的类型"),
+                _ => bail!(tr("不支持的类型")),
             },
         }
         if let Some(seconds) = m.ttl {
             ensure!(
                 seconds > 0 && seconds <= i32::MAX as u64,
-                "TTL 应为正整数秒，留空表示永久"
+                tr("TTL 应为正整数秒，留空表示永久")
             );
             if create {
                 pipe.cmd("EXPIRE").arg(key).arg(seconds);
@@ -1054,12 +1106,16 @@ impl Client {
             }
             t.submitted = true;
         }
-        let reply: Option<Vec<Value>> = pipe
-            .query_async(c)
-            .await
-            .context("提交失败或结果未知，请刷新核对后再操作")?;
+        let reply: Option<Vec<Value>> =
+            pipe.query_async(c)
+                .await
+                .context(crate::recovery::UnknownOutcome(
+                    "提交失败或结果未知，请刷新核对后再操作",
+                ))?;
         let Some(mut reply) = reply else {
-            return Ok(Saved::Conflict("提交期间内容再次变化，请刷新核对".into()));
+            return Ok(Saved::Conflict(
+                tr("提交期间内容再次变化，请刷新核对").into(),
+            ));
         };
         if let Some(t) = trace {
             t.complete(&mut reply);
@@ -1067,7 +1123,7 @@ impl Client {
         if m.action == Action::Remove {
             ensure!(
                 matches!(reply.first(), Some(Value::Int(1))),
-                "成员已不存在，未删除"
+                tr("成员已不存在，未删除")
             );
             if reply.get(1).is_some_and(|v| display(v) == "none") {
                 return Ok(Saved::Emptied);
@@ -1076,25 +1132,25 @@ impl Client {
         if m.action == Action::GroupDelete {
             ensure!(
                 matches!(reply.first(), Some(Value::Int(1))),
-                "消费组不存在，未删除"
+                tr("消费组不存在，未删除")
             );
         }
         if matches!(m.action, Action::CopyToDb(..)) {
             return match reply.first() {
                 Some(Value::Int(1)) => Ok(Saved::Done),
-                Some(Value::Int(0)) => Ok(Saved::Conflict("目标 Key 已存在，未覆盖".into())),
-                _ => bail!("未取得复制结果，请核对目标 DB"),
+                Some(Value::Int(0)) => Ok(Saved::Conflict(tr("目标 Key 已存在，未覆盖").into())),
+                _ => bail!(tr("未取得复制结果，请核对目标 DB")),
             };
         }
         if matches!(m.action, Action::RenameKey(_) | Action::CloneKey(_)) {
             ensure!(
                 matches!(reply.first(), Some(Value::Int(1))),
-                "目标 Key 已存在，未覆盖"
+                tr("目标 Key 已存在，未覆盖")
             );
         }
         if matches!(m.action, Action::Expire(_)) {
             let Some(Value::Int(ms)) = reply.last() else {
-                bail!("未取得修改后的 TTL，请刷新核对")
+                bail!(tr("未取得修改后的 TTL，请刷新核对"))
             };
             return Ok(if *ms == -2 {
                 Saved::Missing

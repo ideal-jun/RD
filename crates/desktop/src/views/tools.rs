@@ -1,5 +1,7 @@
 use super::*;
 use crate::completion::Completion;
+use desk_core::i18n::tr;
+use desk_core::tf;
 use gpui_kit::component::input::{Enter, Escape, IndentInline, OutdentInline};
 
 pub(super) fn trend(values: Vec<u64>, color: u32, height: f32) -> impl IntoElement {
@@ -141,13 +143,18 @@ impl Desk {
         let (commands, start) = if let Some(active) = &self.completion {
             let count = active.choices.len();
             let start = (active.index / 3) * 3;
-            hints = hints.child(muted(format!("候选 {}/{}", active.index + 1, count)));
+            hints = hints.child(muted(tf!(
+                "候选 {}/{}",
+                "{} of {}",
+                active.index + 1,
+                count
+            )));
             (
                 active.choices[start..(start + 3).min(count)].to_vec(),
                 Some(start),
             )
         } else {
-            hints = hints.child(muted("快速填入"));
+            hints = hints.child(muted(tr("快速填入")));
             (
                 ["PING", "DBSIZE", "INFO memory", "SCAN 0 COUNT 20"]
                     .map(str::to_owned)
@@ -193,9 +200,9 @@ impl Desk {
             .when_some(self.completion.as_ref(), |r, active| {
                 r.child(
                     muted(if active.choices.len() > 1 {
-                        "Tab 下一项 · Shift+Tab 上一项 · Esc 还原"
+                        tr("Tab 下一项 · Shift+Tab 上一项 · Esc 还原")
                     } else {
-                        "Esc 还原"
+                        tr("Esc 还原")
                     })
                     .text_size(px(11.)),
                 )
@@ -274,13 +281,13 @@ impl Desk {
                     .border_b_1()
                     .border_color(palette::rgb(EDGE))
                     .child(glyph("rotate-ccw-clock", 15., MUTED))
-                    .child(label("本次会话"))
+                    .child(label(tr("本次会话")))
                     .child(muted(items.len().to_string()))
                     .child(spacer())
                     .child(tool(
                         "favorites-commands",
                         "star",
-                        "收藏的查询",
+                        tr("收藏的查询"),
                         AMBER,
                         cx,
                         |s, w, c| s.open_section(library::Section::Favorites, 3, w, c),
@@ -288,7 +295,7 @@ impl Desk {
                     .child(tool(
                         "history-commands",
                         "clock-3",
-                        "查询历史",
+                        tr("查询历史"),
                         BLUE,
                         cx,
                         |s, w, c| s.open_section(library::Section::Recent, 3, w, c),
@@ -296,7 +303,7 @@ impl Desk {
                     .child(tool(
                         "clear-recall",
                         "trash",
-                        "清空本次会话命令列表",
+                        tr("清空本次会话命令列表"),
                         MUTED,
                         cx,
                         |s, _, _| s.console.recall = Default::default(),
@@ -304,14 +311,14 @@ impl Desk {
             )
             .when(items.is_empty(), |r| {
                 r.child(
-                    muted("执行常用命令后，点击记录可回填到输入框。")
+                    muted(tr("执行常用命令后，点击记录可回填到输入框。"))
                         .p_4()
                         .line_height(px(20.)),
                 )
             })
             .child(list)
             .child(
-                muted("最近 50 条 · 常用查询另记入历史")
+                muted(tr("最近 50 条 · 常用查询另记入历史"))
                     .text_size(px(11.))
                     .px_3()
                     .py_2(),
@@ -327,20 +334,21 @@ impl Desk {
             "Ctrl+Enter"
         };
         let desc = if multi {
-            format!(
-                "{shortcut} 执行 · 每行一条独立命令，# 开头为注释。出错即停，已执行的命令不会回滚。"
+            tf!(
+                "{shortcut} 执行 · 每行一条独立命令，# 开头为注释。出错即停，已执行的命令不会回滚。",
+                "{shortcut} Run · One command per line. # starts a comment. Stops on error without rollback."
             )
         } else {
-            "Tab 补全 · ↑ ↓ 回填历史 · Enter 执行 · SELECT 切换工作区 DB，其余命令使用独立连接"
+            tr("Tab 补全 · ↑ ↓ 回填历史 · Enter 执行 · SELECT 切换工作区 DB，其余命令使用独立连接")
                 .to_string()
         };
         let run = if let Some(progress) = &state.running {
             let text = if progress.cancelled() {
-                "等待当前命令结束"
+                tr("等待当前命令结束")
             } else if progress.total > 1 {
-                "停止后续命令"
+                tr("停止后续命令")
             } else {
-                "执行中…"
+                tr("执行中…")
             };
             button("stop-script", text, ButtonStyle::Default, cx, |s, _, _| {
                 if let Some(p) = &s.console.running
@@ -353,33 +361,37 @@ impl Desk {
         } else {
             btn("run", "", true, cx, |s, w, c| s.execute(w, c))
                 .child(glyph("play", 13., 0xffffff))
-                .child(if multi { "执行脚本" } else { "执行" })
+                .child(if multi {
+                    tr("执行脚本")
+                } else {
+                    tr("执行")
+                })
         };
         let title = row()
             .gap_3()
-            .child(heading("命令控制台"))
+            .child(heading(tr("命令控制台")))
             .child(
                 segments()
-                    .child(segment("one", "单条命令", !multi, cx, |s, w, c| {
+                    .child(segment("one", tr("单条命令"), !multi, cx, |s, w, c| {
                         s.console_mode(false, w, c)
                     }))
-                    .child(segment("many", "多行脚本", multi, cx, |s, w, c| {
+                    .child(segment("many", tr("多行脚本"), multi, cx, |s, w, c| {
                         s.console_mode(true, w, c)
                     })),
             )
             .child(spacer())
-            .when(self.locked, |r| r.child(badge("只读", AMBER)))
+            .when(self.locked, |r| r.child(badge(tr("只读"), AMBER)))
             .child(
                 btn("learn-command", "", false, cx, Desk::open_learning)
                     .gap_2()
                     .child(glyph("book-open", 14., BLUE))
-                    .child("学习中心")
-                    .tooltip(|w, c| Tooltip::new("F1 查看当前命令用法").build(w, c)),
+                    .child(tr("学习中心"))
+                    .tooltip(|w, c| Tooltip::new(tr("F1 查看当前命令用法")).build(w, c)),
             )
             .child(tool(
                 "toggle-history",
                 "rotate-ccw-clock",
-                "显示或隐藏会话记录",
+                tr("显示或隐藏会话记录"),
                 if state.expanded { BLUE } else { MUTED },
                 cx,
                 |s, _, _| s.console.expanded = !s.console.expanded,
@@ -424,7 +436,7 @@ impl Desk {
                 .child(
                     row()
                         .gap_2()
-                        .child(muted("最多 100 条  ·  不支持跨行事务和切换 DB"))
+                        .child(muted(tr("最多 100 条  ·  不支持跨行事务和切换 DB")))
                         .child(spacer())
                         .child(run),
                 );
@@ -450,17 +462,24 @@ impl Desk {
             .border_b_1()
             .border_color(palette::rgb(EDGE))
             .child(glyph("square-terminal", 15., MUTED))
-            .child(label("返回结果"))
+            .child(label(tr("返回结果")))
             .when_some(self.active.as_ref(), |r, p| {
                 r.child(badge(format!("DB {}", p.db), BLUE))
             })
             .when_some(state.running.as_ref(), |r, p| {
-                r.child(badge(format!("执行中  {}/{}", p.done(), p.total), BLUE))
+                r.child(badge(
+                    tf!("执行中  {}/{}", "Running  {}/{}", p.done(), p.total),
+                    BLUE,
+                ))
             })
             .when_some(result, |r, res| {
                 r.when(!state.running.is_some(), |r| {
                     r.child(badge(
-                        if res.error { "已停止" } else { "成功" },
+                        if res.error {
+                            tr("已停止")
+                        } else {
+                            tr("成功")
+                        },
                         if res.error { RED } else { GREEN },
                     ))
                     .when(res.total > 1, |r| {
@@ -478,20 +497,20 @@ impl Desk {
                 .child(tool(
                     "copy-res",
                     "copy",
-                    "复制返回结果",
+                    tr("复制返回结果"),
                     MUTED,
                     cx,
                     |s, _, c| {
                         if let Some(res) = &s.console.result {
                             c.write_to_clipboard(ClipboardItem::new_string(res.text.clone()));
-                            s.note("已复制返回结果");
+                            s.note(tr("已复制返回结果"));
                         }
                     },
                 ))
                 .child(tool(
                     "clear-res",
                     "x",
-                    "清空结果",
+                    tr("清空结果"),
                     MUTED,
                     cx,
                     |s, w, c| {
@@ -528,9 +547,9 @@ impl Desk {
                     .gap_2()
                     .child(glyph("chevron-right", 15., GREEN))
                     .child(muted(if state.running.is_some() {
-                        "等待响应…"
+                        tr("等待响应…")
                     } else {
-                        "等待执行命令"
+                        tr("等待执行命令")
                     })),
             ),
         };
@@ -597,7 +616,7 @@ impl Desk {
                     }
                     SlowEntry::Empty(node) => line
                         .child(mono(node).text_size(px(12.)))
-                        .child(muted("暂无慢查询")),
+                        .child(muted(tr("暂无慢查询"))),
                     SlowEntry::Error(node, err) => line
                         .child(glyph("circle-alert", 15., RED))
                         .child(mono(node).text_size(px(12.)))
@@ -605,22 +624,22 @@ impl Desk {
                 });
         }
         screen(
-            "慢查询",
-            "节点全部 DB · 每个节点最多显示最近 50 条记录，命令参数已隐藏。",
+            tr("慢查询"),
+            tr("节点全部 DB · 每个节点最多显示最近 50 条记录，命令参数已隐藏。"),
         )
         .child(
             row()
                 .gap_2()
                 .child(muted(if self.logs_loading {
-                    "正在读取慢查询…".to_owned()
+                    tr("正在读取慢查询…").to_owned()
                 } else {
-                    format!("共 {count} 条记录")
+                    tf!("共 {count} 条记录", "{count} entries")
                 }))
                 .child(spacer())
                 .child(
                     btn("refresh-log", "", false, cx, |s, _, _| s.fetch_logs())
                         .child(glyph("refresh-cw", 13., MUTED))
-                        .child("刷新"),
+                        .child(tr("刷新")),
                 ),
         )
         .child(
@@ -635,10 +654,10 @@ impl Desk {
                         .h(px(40.))
                         .border_b_1()
                         .border_color(palette::rgb(EDGE))
-                        .child(muted("本地时间").w(px(140.)))
-                        .child(muted("来源节点").flex_1())
-                        .child(muted("命令").w(px(125.)))
-                        .child(muted("耗时").w(px(110.)).text_right()),
+                        .child(muted(tr("本地时间")).w(px(140.)))
+                        .child(muted(tr("来源节点")).flex_1())
+                        .child(muted(tr("命令")).w(px(125.)))
+                        .child(muted(tr("耗时")).w(px(110.)).text_right()),
                 )
                 .child(list),
         )
@@ -652,7 +671,7 @@ impl Desk {
         let mut names = self.history.keys().collect::<Vec<_>>();
         names.sort();
         if names.is_empty() {
-            nodes = nodes.child(muted("正在采集节点数据…"));
+            nodes = nodes.child(muted(tr("正在采集节点数据…")));
         }
         for name in names {
             let h = &self.history[name];
@@ -664,16 +683,16 @@ impl Desk {
                     .child(glyph("server", 15., MUTED))
                     .child(mono(name).text_size(px(12.)))
                     .child(spacer())
-                    .child(muted(format!("{} 个采样点", h.len()))),
+                    .child(muted(tf!("{} 个采样点", "{} samples", h.len()))),
             );
             if !last.error.is_empty() {
                 nodes = nodes.child(muted(&last.error).text_color(palette::rgb(RED)));
                 continue;
             }
             for (i, (title, icon, color)) in [
-                ("内存使用量", "memory-stick", BLUE),
-                ("客户端连接数", "users-round", GREEN),
-                ("每秒命令数", "activity", 0xc3a6ff),
+                (tr("内存使用量"), "memory-stick", BLUE),
+                (tr("客户端连接数"), "users-round", GREEN),
+                (tr("每秒命令数"), "activity", 0xc3a6ff),
             ]
             .into_iter()
             .enumerate()
@@ -720,7 +739,8 @@ impl Desk {
                                             .text_color(palette::rgb(color)),
                                     )
                                     .child(
-                                        muted(format!("峰值  {}", fmt(peak))).text_size(px(11.)),
+                                        muted(tf!("峰值  {}", "Peak  {}", fmt(peak)))
+                                            .text_size(px(11.)),
                                     ),
                             )
                             .child(chart),
@@ -729,8 +749,8 @@ impl Desk {
             }
         }
         screen(
-            "实时监控",
-            "节点全部 DB · 空闲时每 3 秒采样，保留最近 60 个采样点。",
+            tr("实时监控"),
+            tr("节点全部 DB · 空闲时每 3 秒采样，保留最近 60 个采样点。"),
         )
         .child(nodes)
     }

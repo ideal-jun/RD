@@ -1,5 +1,6 @@
 //! Profile metadata and workspace navigation go to SQLite. Passwords are stored in one OS entry per profile.
 use anyhow::{Context, Result, ensure};
+use desk_core::i18n::tr;
 use desk_core::{Profile, Secrets};
 use keyring::{Entry, Error};
 use rusqlite::{Connection, params};
@@ -11,7 +12,7 @@ pub struct Store(Connection);
 impl Store {
     pub fn open() -> Result<Self> {
         let dir = dirs::data_local_dir()
-            .context("找不到用户数据目录")?
+            .context(tr("找不到用户数据目录"))?
             .join("RedisDesk");
         std::fs::create_dir_all(&dir)?;
         Self::init(Connection::open(dir.join("profiles.sqlite3"))?)
@@ -48,7 +49,7 @@ impl Store {
     }
     pub fn save(&self, p: &Profile, s: &Secrets) -> Result<()> {
         p.validate()?;
-        ensure!(!p.id.is_empty(), "缺少配置 ID");
+        ensure!(!p.id.is_empty(), tr("缺少配置 ID"));
         let old = self.list()?.into_iter().find(|x| x.id == p.id);
         if p.remember {
             let encoded = serde_json::to_string(&[
@@ -62,7 +63,7 @@ impl Store {
             ])?;
             Self::entry(p)?
                 .set_password(&encoded)
-                .context("系统凭据库写入失败，可取消记住密码后再试")?;
+                .context(tr("系统凭据库写入失败，可取消记住密码后再试"))?;
         } else if old.as_ref().is_some_and(|x| x.remember) {
             Self::forget(p)?;
         }
@@ -78,7 +79,7 @@ impl Store {
         }
         let raw = Self::entry(p)?
             .get_password()
-            .context("系统凭据不可用，请重新输入密码")?;
+            .context(tr("系统凭据不可用，请重新输入密码"))?;
         let [password, ssh, sentinel]: [String; 3] = serde_json::from_str(&raw)?;
         Ok(Secrets {
             password,

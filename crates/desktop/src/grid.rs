@@ -1,6 +1,8 @@
 //! A Hash grid belongs to a single tab. Only edited cells participate in WATCH.
 use super::*;
 use crate::views::*;
+use desk_core::i18n::tr;
+use desk_core::tf;
 use desk_redis_client::{DraftRow, HashEdit, Row, validate_rows};
 use gpui_kit::component::{
     input::{Escape, Paste, Textarea, TextareaState},
@@ -17,24 +19,24 @@ fn quote(value: &str) -> String {
 
 // Excel and Numbers put quoted cells with embedded tabs and newlines on the clipboard.
 pub fn parse_table(input: &str) -> Result<Vec<DraftRow>> {
-    ensure!(!input.is_empty(), "剪贴板没有文本");
+    ensure!(!input.is_empty(), tr("剪贴板没有文本"));
     ensure!(
         input.len() <= 8 * 1024 * 1024,
-        "剪贴板超过 8 MiB，请分批粘贴"
+        tr("剪贴板超过 8 MiB，请分批粘贴")
     );
     let normalized = input.replace("\r\n", "\n");
     let mut chars = normalized.chars().peekable();
     let mut rows = vec![];
     while chars.peek().is_some() {
         let n = rows.len() + 1;
-        ensure!(n <= 500, "一次最多粘贴 500 行");
+        ensure!(n <= 500, tr("一次最多粘贴 500 行"));
         let mut cell = || -> Result<(String, Option<char>)> {
             let mut out = String::new();
             if chars.next_if_eq(&'"').is_some() {
                 loop {
-                    let ch = chars
-                        .next()
-                        .with_context(|| format!("第 {n} 行引号未闭合"))?;
+                    let ch = chars.next().with_context(|| {
+                        tf!("第 {n} 行引号未闭合", "Row {n} has unclosed quotes")
+                    })?;
                     if ch == '"' && chars.next_if_eq(&'"').is_none() {
                         break;
                     }
@@ -45,17 +47,35 @@ pub fn parse_table(input: &str) -> Result<Vec<DraftRow>> {
                     out.push(ch);
                 }
             }
-            ensure!(!out.contains(['\0', '\r']), "第 {n} 行含不支持的控制字符");
+            ensure!(
+                !out.contains(['\0', '\r']),
+                tf!(
+                    "第 {n} 行含不支持的控制字符",
+                    "Row {n} contains unsupported control characters"
+                )
+            );
             Ok((out, chars.next()))
         };
         let (field, end) = cell()?;
-        ensure!(end == Some('\t'), "第 {n} 行请用 Tab 分隔字段和值");
+        ensure!(
+            end == Some('\t'),
+            tf!(
+                "第 {n} 行请用 Tab 分隔字段和值",
+                "Separate field and value with a tab on row {n}"
+            )
+        );
         let (text, end) = cell()?;
         ensure!(
             end.is_none() || end == Some('\n'),
-            "第 {n} 行仅支持字段、值两列"
+            tf!(
+                "第 {n} 行仅支持字段、值两列",
+                "Expected two columns on row {n}"
+            )
         );
-        ensure!(text.len() <= 512 * 1024, "第 {n} 行的值超过 512 KiB");
+        ensure!(
+            text.len() <= 512 * 1024,
+            tf!("第 {n} 行的值超过 512 KiB", "Row {n} exceeds 512 KiB")
+        );
         rows.push(DraftRow { field, text });
     }
     validate_rows("hash", &rows)?;
@@ -71,10 +91,11 @@ struct Cell {
 impl Cell {
     fn new(field: String, base: Option<String>, text: &str, w: &mut Window, cx: &mut Cx) -> Self {
         let editor = cx.new(|c| {
+            crate::language::watch_hint!(c, w, TextareaState);
             TextareaState::new(w, c)
                 .rows(2)
                 .soft_wrap(true)
-                .placeholder("空字符串")
+                .placeholder(tr("空字符串"))
                 .default_value(text.to_owned())
         });
         cx.subscribe(&editor, |_, _, event: &InputEvent, c| {
@@ -133,8 +154,9 @@ impl Grid {
         {
             self.scroll.scroll_to_item(i, ScrollStrategy::Center);
         }
-        self.message = Some(format!(
+        self.message = Some(tf!(
             "{} 行冲突，整批未写入。请复制草稿后重新读取，或撤回冲突行。",
+            "{} conflicts. Nothing written. Copy drafts before reloading or discard conflicting rows.",
             self.conflicts.len()
         ));
     }
@@ -152,14 +174,17 @@ impl Grid {
             if let Some(&idx) = map.get(&r.field) {
                 ensure!(
                     !self.cells[idx].changed(cx) || self.cells[idx].text(cx) == r.text,
-                    "第 {} 行字段已有草稿，请先保存或撤回该行",
-                    i + 1
+                    tf!(
+                        "第 {} 行字段已有草稿，请先保存或撤回该行",
+                        "Row {} has a draft. Save or revert it first.",
+                        i + 1
+                    )
                 );
             } else {
                 size += 1;
             }
         }
-        ensure!(size <= 1000, "表格最多 1000 行，请分批提交");
+        ensure!(size <= 1000, tr("表格最多 1000 行，请分批提交"));
         let start = map.get(&rows[0].field).copied().unwrap_or(self.cells.len());
         for r in &mut self.cells {
             r.checked = false;
@@ -183,7 +208,7 @@ impl Grid {
 impl Desk {
     pub fn open_grid(&mut self, w: &mut Window, cx: &mut Cx) {
         if self.pending.is_some() || self.page.dirty(cx) {
-            self.fail("请先保存或撤回当前编辑");
+            self.fail(tr("请先保存或撤回当前编辑"));
             return;
         }
         self.cancel_observation();
@@ -197,7 +222,7 @@ impl Desk {
                 .sum::<usize>()
                 > 8 * 1024 * 1024
         {
-            self.fail("当前页超过 1000 行或 8 MiB，请先缩小筛选范围");
+            self.fail(tr("当前页超过 1000 行或 8 MiB，请先缩小筛选范围"));
             return;
         }
         let mut seen = std::collections::HashSet::new();
@@ -243,27 +268,30 @@ impl Desk {
             .map(|r| format!("{}\t{}", quote(&r.field), quote(&r.text(cx))))
             .collect::<Vec<_>>();
         if text.is_empty() {
-            self.fail("请先勾选要复制的行");
+            self.fail(tr("请先勾选要复制的行"));
             return;
         }
         cx.write_to_clipboard(ClipboardItem::new_string(text.join("\n")));
-        self.note(format!("已复制 {} 行字段和值", text.len()));
+        self.note(tf!("已复制 {} 行字段和值", "Copied {} rows", text.len()));
     }
     pub fn paste_grid(&mut self, w: &mut Window, cx: &mut Cx) {
         if self.locked || self.pending.is_some() || self.confirm.is_some() {
-            self.fail("请先解锁或等待写入完成");
+            self.fail(tr("请先解锁或等待写入完成"));
             return;
         }
         let Some(g) = &mut self.page.grid else { return };
         let result = cx
             .read_from_clipboard()
             .and_then(|c| c.text())
-            .context("剪贴板没有文本")
+            .context(tr("剪贴板没有文本"))
             .and_then(|s| g.paste(&s, w, cx));
         match result {
             Ok(n) => {
                 g.message = None;
-                self.note(format!("已粘贴 {n} 行至草稿，核对后再保存"));
+                self.note(tf!(
+                    "已粘贴 {n} 行至草稿，核对后再保存",
+                    "Pasted {n} rows. Review before saving."
+                ));
             }
             Err(e) => {
                 g.message = Some(e.to_string());
@@ -332,12 +360,12 @@ impl Desk {
         }
         g.message = None;
         if had_conflict {
-            self.note("已撤回冲突行，返回时将重新读取本页");
+            self.note(tr("已撤回冲突行，返回时将重新读取本页"));
         }
     }
     pub fn save_grid(&mut self, cx: &mut Cx) {
         if self.locked || self.active.is_none() {
-            self.fail("请先连接并解锁");
+            self.fail(tr("请先连接并解锁"));
             return;
         }
         let (Some(g), Some(doc)) = (&self.page.grid, &self.page.doc) else {
@@ -345,7 +373,7 @@ impl Desk {
         };
         let changes = g.changes(cx);
         if changes.is_empty() {
-            self.fail("没有待保存的修改");
+            self.fail(tr("没有待保存的修改"));
             return;
         }
         self.confirm = Some(Confirm::Save(Change::for_key(
@@ -398,7 +426,10 @@ impl Desk {
         let grid = page.grid.take();
         self.select(self.page.selected, w, cx);
         self.page.grid = grid;
-        self.note(format!("已保存 {count} 项，表格位置已保留"));
+        self.note(tf!(
+            "已保存 {count} 项，表格位置已保留",
+            "Saved {count} items. Table position retained."
+        ));
     }
 }
 
@@ -411,17 +442,17 @@ impl Grid {
         let mut header = row()
             .gap_2()
             .flex_shrink_0()
-            .child(label("表格编辑"))
-            .child(muted(format!("已选 {checked} 行")).truncate())
+            .child(label(tr("表格编辑")))
+            .child(muted(tf!("已选 {checked} 行", "{checked} selected")).truncate())
             .child(spacer())
             .child(
-                btn("grid-copy", "复制选中", false, cx, |s, _, c| {
+                btn("grid-copy", tr("复制选中"), false, cx, |s, _, c| {
                     s.copy_grid(c)
                 })
                 .px_2(),
             )
             .child(
-                btn("grid-paste", "批量粘贴", false, cx, |s, w, c| {
+                btn("grid-paste", tr("批量粘贴"), false, cx, |s, w, c| {
                     s.paste_grid(w, c)
                 })
                 .px_2()
@@ -442,11 +473,11 @@ impl Grid {
                         let conflict = grid.conflicts.contains_key(&r.field);
                         let changed = r.changed(c);
                         let (mark, tint) = if conflict {
-                            ("冲突", RED)
+                            (tr("冲突"), RED)
                         } else if r.base.is_none() {
-                            ("新增", GREEN)
+                            (tr("新增"), GREEN)
                         } else if changed {
-                            ("修改", AMBER)
+                            (tr("修改"), AMBER)
                         } else {
                             ("", MUTED)
                         };
@@ -492,7 +523,11 @@ impl Grid {
                                 .child(
                                     div().min_w_0().flex_1().child(
                                         Textarea::new(&r.editor)
-                                            .aria_label(format!("第 {} 行字段值", i + 1))
+                                            .aria_label(tf!(
+                                                "第 {} 行字段值",
+                                                "Value on row {}",
+                                                i + 1
+                                            ))
                                             .readonly(readonly)
                                             .text_size(px(12.))
                                             .line_height(px(17.)),
@@ -504,9 +539,9 @@ impl Grid {
                                         "revert-cell",
                                         "rotate-ccw",
                                         match grid.conflicts.get(&r.field) {
-                                            Some(Some(_)) => "撤回并采用服务器值",
-                                            Some(None) => "移除冲突行，返回时刷新",
-                                            None => "撤回这一行",
+                                            Some(Some(_)) => tr("撤回并采用服务器值"),
+                                            Some(None) => tr("移除冲突行，返回时刷新"),
+                                            None => tr("撤回这一行"),
                                         },
                                         MUTED,
                                         c,
@@ -523,9 +558,13 @@ impl Grid {
         .flex_1();
         let hint = self.message.clone().unwrap_or_else(|| {
             if self.skipped > 0 {
-                format!("已跳过 {} 行二进制、空字段名或重复项", self.skipped)
+                tf!(
+                    "已跳过 {} 行二进制、空字段名或重复项",
+                    "Skipped {} binary, unnamed or duplicate rows",
+                    self.skipped
+                )
             } else {
-                "粘贴两列，用 Tab 分隔字段和值。未加载的字段只尝试新增。".into()
+                tr("粘贴两列，用 Tab 分隔字段和值。未加载的字段只尝试新增。").into()
             }
         });
         col()
@@ -582,11 +621,11 @@ impl Grid {
                                     15.,
                                     BLUE,
                                 ))
-                                .child(muted("字段")),
+                                .child(muted(tr("字段"))),
                             )
-                            .child(muted("值"))
+                            .child(muted(tr("值")))
                             .child(spacer())
-                            .child(muted("状态").w(px(64.))),
+                            .child(muted(tr("状态")).w(px(64.))),
                     )
                     .child(rows),
             )
@@ -605,15 +644,22 @@ impl Grid {
                 row()
                     .gap_2()
                     .flex_shrink_0()
-                    .child(muted(format!("{} 行 · {dirty} 项改动", self.cells.len())).truncate())
+                    .child(
+                        muted(tf!(
+                            "{} 行 · {dirty} 项改动",
+                            "{} rows · {dirty} changes",
+                            self.cells.len()
+                        ))
+                        .truncate(),
+                    )
                     .child(spacer())
-                    .child(btn("grid-leave", "返回", false, cx, |s, w, c| {
+                    .child(btn("grid-leave", tr("返回"), false, cx, |s, w, c| {
                         s.intent(Intent::CloseGrid, w, c)
                     }))
                     .child(
                         btn(
                             "grid-save",
-                            format!("保存 {dirty} 项"),
+                            tf!("保存 {dirty} 项", "Save {dirty}"),
                             true,
                             cx,
                             |s, _, c| s.save_grid(c),

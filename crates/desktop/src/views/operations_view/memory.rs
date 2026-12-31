@@ -1,4 +1,6 @@
 use super::*;
+use desk_core::i18n::tr;
+use desk_core::tf;
 
 fn stat(title: &str, value: String) -> Div {
     col()
@@ -14,9 +16,10 @@ fn node_card(m: &Metrics, history: &VecDeque<Metrics>) -> Div {
         .child(glyph("server", 15., MUTED))
         .child(mono(&m.node).text_size(px(12.)).truncate());
     if !m.error.is_empty() {
-        return panel
-            .child(title)
-            .child(muted(format!("INFO 不可用 · {}", m.error)).text_color(palette::rgb(AMBER)));
+        return panel.child(title).child(
+            muted(tf!("INFO 不可用 · {}", "INFO unavailable · {}", m.error))
+                .text_color(palette::rgb(AMBER)),
+        );
     }
     let ratio = m
         .max_memory
@@ -28,23 +31,24 @@ fn node_card(m: &Metrics, history: &VecDeque<Metrics>) -> Div {
         _ => BLUE,
     };
     let capacity = match m.max_memory {
-        Some(0) => "未设上限".into(),
+        Some(0) => tr("未设上限").into(),
         n => optional(n),
     };
     title = title
         .child(spacer())
-        .child(muted("淘汰策略"))
+        .child(muted(tr("淘汰策略")))
         .child(badge(
             if m.policy.is_empty() {
-                "未知"
+                tr("未知")
             } else {
                 &m.policy
             },
             BLUE,
         ))
         .child(
-            muted(format!(
+            muted(tf!(
                 "累计淘汰 {} 个",
+                "{} evicted",
                 m.evicted.map_or_else(|| "—".into(), |n| n.to_string())
             ))
             .text_size(px(11.)),
@@ -80,9 +84,13 @@ fn node_card(m: &Metrics, history: &VecDeque<Metrics>) -> Div {
             31.,
         ))
         .child(
-            muted(format!("已用内存 · 最近 {} 次采样", history.len()))
-                .text_size(px(10.))
-                .text_right(),
+            muted(tf!(
+                "已用内存 · 最近 {} 次采样",
+                "Used memory · Last {} samples",
+                history.len()
+            ))
+            .text_size(px(10.))
+            .text_right(),
         );
     panel
         .child(title)
@@ -93,12 +101,12 @@ fn node_card(m: &Metrics, history: &VecDeque<Metrics>) -> Div {
                 .gap_2()
                 .border_t_1()
                 .border_color(palette::rgb(EDGE))
-                .child(stat("数据集", optional(m.dataset)))
-                .child(stat("管理开销", optional(m.overhead)))
-                .child(stat("常驻内存 RSS", optional(m.rss)))
-                .child(stat("历史峰值", optional(m.peak)))
+                .child(stat(tr("数据集"), optional(m.dataset)))
+                .child(stat(tr("管理开销"), optional(m.overhead)))
+                .child(stat(tr("常驻内存 RSS"), optional(m.rss)))
+                .child(stat(tr("历史峰值"), optional(m.peak)))
                 .child(stat(
-                    "碎片率",
+                    tr("碎片率"),
                     m.fragmentation
                         .map_or_else(|| "—".into(), |n| format!("{n:.2}×")),
                 )),
@@ -107,9 +115,9 @@ fn node_card(m: &Metrics, history: &VecDeque<Metrics>) -> Div {
 fn distribution(report: &Survey, group: usize) -> Div {
     let mut rows = col().flex_shrink_0().gap_3();
     if report.measured == 0 {
-        return rows.child(muted(
+        return rows.child(muted(tr(
             "没有可用的内存样本，请检查匹配范围和 MEMORY USAGE 权限。",
-        ));
+        )));
     }
     for (i, (name, b)) in report.groups[group].iter().enumerate() {
         let share = b.bytes as f64 / report.bytes.max(1) as f64;
@@ -129,7 +137,7 @@ fn distribution(report: &Survey, group: usize) -> Div {
                 )
                 .child(div().flex_1().child(bar(share as f32, color)))
                 .child(
-                    cell(format!("{} 个", b.keys), 74.)
+                    cell(tf!("{} 个", "{} items", b.keys), 74.)
                         .text_right()
                         .text_color(palette::rgb(MUTED)),
                 )
@@ -163,13 +171,13 @@ impl Desk {
         let header = row()
             .gap_2()
             .flex_shrink_0()
-            .child(label("实例内存"))
-            .child(muted("节点全部 DB · 每 3 秒采样").text_size(px(11.)))
+            .child(label(tr("实例内存")))
+            .child(muted(tr("节点全部 DB · 每 3 秒采样")).text_size(px(11.)))
             .child(spacer())
             .child(tool(
                 "refresh-memory",
                 "refresh-cw",
-                "刷新节点内存",
+                tr("刷新节点内存"),
                 MUTED,
                 c,
                 |s, _, _| {
@@ -183,7 +191,7 @@ impl Desk {
             scroll = scroll.child(notice(self.warning.clone()));
         }
         if nodes.is_empty() {
-            scroll = scroll.child(muted("正在获取节点指标…"));
+            scroll = scroll.child(muted(tr("正在获取节点指标…")));
         }
         for node in nodes {
             let h = &self.history[node];
@@ -192,7 +200,10 @@ impl Desk {
             }
         }
         let mut tabs = segments();
-        for (i, name) in ["类型", "目录", "TTL", "节点"].into_iter().enumerate() {
+        for (i, name) in [tr("类型"), tr("目录"), "TTL", tr("节点")]
+            .into_iter()
+            .enumerate()
+        {
             tabs = tabs.child(segment(name, name, state.group == i, c, move |s, _, _| {
                 s.analysis.group = i
             }));
@@ -200,13 +211,13 @@ impl Desk {
         let header = row()
             .gap_2()
             .child(glyph("chart-bar", 16., BLUE))
-            .child(label("Key 内存分布"))
+            .child(label(tr("Key 内存分布")))
             .child(spacer())
             .child(tabs)
             .child(tool(
                 "return-survey",
                 "scan-search",
-                "进入大 Key 检测",
+                tr("进入大 Key 检测"),
                 BLUE,
                 c,
                 |s, w, c| s.open_ops(OpsPage::Large, w, c),
@@ -215,10 +226,11 @@ impl Desk {
         if let Some(report) = &state.report {
             section = section
                 .child(
-                    muted(format!(
+                    muted(tf!(
                         "{}  ·  {}  ·  DB {}  ·  {}  ·  已测 {} / {} 个 Key  ·  合计 {}",
+                        "{}  ·  {}  ·  DB {}  ·  {}  ·  {} / {} measured  ·  Total {}",
                         state.scanned_at,
-                        report.partial.unwrap_or("检测完成"),
+                        report.partial.unwrap_or(tr("检测完成")),
                         self.active.as_ref().map_or(0, |p| p.db),
                         preview(&report.options.pattern, 20),
                         report.measured,
@@ -229,9 +241,9 @@ impl Desk {
                 )
                 .child(distribution(report, state.group))
                 .child(
-                    muted(
+                    muted(tr(
                         "占比按本次检测中可测的 Key 估算，未计入实例管理开销。目录按首个冒号分组。",
-                    )
+                    ))
                     .text_size(px(11.)),
                 );
         } else {
@@ -242,18 +254,18 @@ impl Desk {
                     .py_3()
                     .child(
                         muted(if running {
-                            "检测进行中，完成后会自动显示分布。"
+                            tr("检测进行中，完成后会自动显示分布。")
                         } else {
-                            "先运行一次大 Key 检测，即可查看当前库的内存分布。"
+                            tr("先运行一次大 Key 检测，即可查看当前库的内存分布。")
                         })
                         .flex_1(),
                     )
                     .child(btn(
                         "go-scan",
                         if running {
-                            "查看进度"
+                            tr("查看进度")
                         } else {
-                            "前往检测"
+                            tr("前往检测")
                         },
                         true,
                         c,

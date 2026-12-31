@@ -2,6 +2,8 @@
 //! middle row never reassigns a focused editor to a different value.
 use super::*;
 use crate::views::*;
+use desk_core::i18n::tr;
+use desk_core::tf;
 use desk_redis_client::{DraftRow, validate_rows};
 use gpui_kit::component::{
     input::{Textarea, TextareaState},
@@ -14,11 +16,11 @@ const EXAMPLE: &str = r#"[["event","created"],["id","1046"]]"#;
 
 fn paste_hint(kind: &str) -> &'static str {
     match kind {
-        "hash" => "每行两列，用 Tab 分隔字段名和字段值",
-        "zset" => "每行两列，用 Tab 分隔成员和分数",
-        "list" => "每行一个元素，保留空行",
-        "set" => "每行一个成员",
-        _ => "每行一条消息，使用 JSON 字段值对数组",
+        "hash" => tr("每行两列，用 Tab 分隔字段名和字段值"),
+        "zset" => tr("每行两列，用 Tab 分隔成员和分数"),
+        "list" => tr("每行一个元素，保留空行"),
+        "set" => tr("每行一个成员"),
+        _ => tr("每行一条消息，使用 JSON 字段值对数组"),
     }
 }
 
@@ -26,25 +28,35 @@ fn parse_paste(kind: &str, text: &str) -> Result<Vec<DraftRow>> {
     if kind == "hash" {
         return crate::grid::parse_table(text);
     }
-    ensure!(!text.is_empty(), "剪贴板没有文本");
+    ensure!(!text.is_empty(), tr("剪贴板没有文本"));
     let mut rows = Vec::new();
     // Each row mounts one or two native editors. Bound a single paste so an
     // accidental full-column copy cannot create thousands of editors at once.
     for (i, line) in text.lines().enumerate() {
-        ensure!(i < 500, "一次最多粘贴 500 行，请分批粘贴");
+        ensure!(i < 500, tr("一次最多粘贴 500 行，请分批粘贴"));
         ensure!(
             !line.contains(['\r', '\0']),
-            "第 {} 行含不支持的控制字符",
-            i + 1
+            tf!(
+                "第 {} 行含不支持的控制字符",
+                "Row {} contains unsupported control characters",
+                i + 1
+            )
         );
         let (field, text) = match kind {
             "zset" => line
                 .split_once('\t')
                 .filter(|(_, right)| !right.contains('\t'))
-                .with_context(|| format!("第 {} 行格式不符，{}", i + 1, paste_hint(kind)))?,
+                .with_context(|| {
+                    tf!(
+                        "第 {} 行格式不符，{}",
+                        "Invalid row {}. {}",
+                        i + 1,
+                        paste_hint(kind)
+                    )
+                })?,
             "set" => (line, ""),
             "stream" | "list" => ("", line),
-            _ => anyhow::bail!("该类型不支持按行粘贴"),
+            _ => anyhow::bail!(tr("该类型不支持按行粘贴")),
         };
         rows.push(DraftRow {
             field: field.to_owned(),
@@ -77,7 +89,7 @@ fn track<T: EventEmitter<InputEvent> + 'static>(
             let corrected = table.occupied.remove(&field.entity_id());
             table.problem.take();
             if corrected && table.occupied.is_empty() {
-                d.note("已修改冲突行，提交时将再次检查");
+                d.note(tr("已修改冲突行，提交时将再次检查"));
             }
             cx.notify();
         }
@@ -93,6 +105,7 @@ impl Entry {
         };
         let multi = |hint: &'static str, w: &mut Window, cx: &mut Cx| {
             let area = cx.new(|cx| {
+                crate::language::watch_hint!(cx, w, TextareaState);
                 TextareaState::new(w, cx)
                     .auto_grow(1, 5)
                     .soft_wrap(true)
@@ -103,16 +116,16 @@ impl Entry {
         };
         match kind {
             "hash" => Self::Hash(
-                single(field, "字段名", w, cx),
-                multi("字段值，可留空", w, cx),
+                single(field, tr("字段名"), w, cx),
+                multi(tr("字段值，可留空"), w, cx),
             ),
-            "list" => Self::List(multi("输入元素，留空将写入空字符串", w, cx)),
-            "set" => Self::Set(single(field, "输入成员", w, cx)),
+            "list" => Self::List(multi(tr("输入元素，留空将写入空字符串"), w, cx)),
+            "set" => Self::Set(single(field, tr("输入成员"), w, cx)),
             "zset" => Self::ZSet(
-                single(field, "输入成员", w, cx),
-                single(text, "例如 95.5", w, cx),
+                single(field, tr("输入成员"), w, cx),
+                single(text, tr("例如 95.5"), w, cx),
             ),
-            "stream" => Self::Stream(multi(r#"[["字段","值"]]"#, w, cx)),
+            "stream" => Self::Stream(multi(tr("[[\"字段\",\"值\"]]"), w, cx)),
             _ => unreachable!("scalar editor"),
         }
     }
@@ -162,14 +175,14 @@ impl Entry {
     fn cells(&self, n: usize, readonly: bool) -> Div {
         let field = |f: &Field, label: &str| {
             Input::new(f)
-                .aria_label(format!("第 {n} 行{label}"))
+                .aria_label(tf!("第 {n} 行{label}", "Row {n} · {label}"))
                 .readonly(readonly)
                 .min_h(px(38.))
                 .text_size(px(13.))
         };
         let value = |v: &Multi, label: &str| {
             Textarea::new(v)
-                .aria_label(format!("第 {n} 行{label}"))
+                .aria_label(tf!("第 {n} 行{label}", "Row {n} · {label}"))
                 .readonly(readonly)
                 .min_h(px(34.))
                 .text_size(px(13.))
@@ -178,14 +191,14 @@ impl Entry {
         let cells = row().flex_1().gap_2().items_start();
         match self {
             Self::Hash(f, v) => cells
-                .child(div().w(relative(0.36)).child(field(f, "字段名")))
-                .child(div().min_w_0().flex_1().child(value(v, "字段值"))),
+                .child(div().w(relative(0.36)).child(field(f, tr("字段名"))))
+                .child(div().min_w_0().flex_1().child(value(v, tr("字段值")))),
             Self::ZSet(f, s) => cells
-                .child(div().min_w_0().flex_1().child(field(f, "成员")))
-                .child(div().w(relative(0.36)).child(field(s, "分数"))),
-            Self::Set(f) => cells.child(field(f, "成员")),
-            Self::List(v) => cells.child(value(v, "元素")),
-            Self::Stream(v) => cells.child(value(v, "消息").font_family(MONO)),
+                .child(div().min_w_0().flex_1().child(field(f, tr("成员"))))
+                .child(div().w(relative(0.36)).child(field(s, tr("分数")))),
+            Self::Set(f) => cells.child(field(f, tr("成员"))),
+            Self::List(v) => cells.child(value(v, tr("元素"))),
+            Self::Stream(v) => cells.child(value(v, tr("消息")).font_family(MONO)),
         }
     }
 
@@ -203,7 +216,7 @@ impl Entry {
                 .child(tool(
                     "format-row",
                     "braces",
-                    "格式化该行 JSON",
+                    tr("格式化该行 JSON"),
                     MUTED,
                     cx,
                     move |d, w, c| match json::Presentation::new(target.read(c).text().to_string())
@@ -213,22 +226,25 @@ impl Entry {
                                 e.replace_all(json.pretty, w, c);
                                 e.focus(w, c);
                             });
-                            d.note(format!("已格式化第 {n} 行"));
+                            d.note(tf!("已格式化第 {n} 行", "Formatted row {n}"));
                         }
-                        Err(e) => d.fail(format!("第 {n} 行无法格式化 · {e}")),
+                        Err(e) => d.fail(tf!(
+                            "第 {n} 行无法格式化 · {e}",
+                            "Cannot format row {n} · {e}"
+                        )),
                     },
                 ))
                 .child(tool(
                     "copy-row",
                     "copy",
-                    "复制该行内容",
+                    tr("复制该行内容"),
                     MUTED,
                     cx,
                     move |d, _, c| {
                         c.write_to_clipboard(ClipboardItem::new_string(
                             source.read(c).text().to_string(),
                         ));
-                        d.note(format!("已复制第 {n} 行内容"));
+                        d.note(tf!("已复制第 {n} 行内容", "Copied row {n}"));
                     },
                 )),
         )
@@ -341,11 +357,15 @@ impl Rows {
                 .position(|entry| self.occupied.contains(&entry.id()))
         {
             let what = if self.kind == "hash" {
-                "字段"
+                tr("字段")
             } else {
-                "成员"
+                tr("成员")
             };
-            anyhow::bail!("第 {} 行{what}已存在，请修改或移除", i + 1);
+            anyhow::bail!(tf!(
+                "第 {} 行{what}已存在，请修改或移除",
+                "Row {} · {what} already exists. Edit or remove.",
+                i + 1
+            ));
         }
         let rows: Vec<_> = self
             .entries
@@ -400,7 +420,7 @@ impl Rows {
         let text = cx
             .read_from_clipboard()
             .and_then(|clip| clip.text())
-            .context("剪贴板没有文本")?;
+            .context(tr("剪贴板没有文本"))?;
         let rows = parse_paste(self.kind, &text)?;
         // Only replace the pristine placeholder, never another row in a populated draft.
         if !self.dirty(cx) {
@@ -418,10 +438,10 @@ impl Rows {
 
     fn header(&self, cx: &mut Cx) -> Div {
         let (title, hint) = match self.kind {
-            "hash" => ("字段", "字段名不可重复"),
-            "list" => ("元素", "按行序写入"),
-            "set" | "zset" => ("成员", "成员不可重复"),
-            _ => ("消息", "每行一条，自动生成 ID"),
+            "hash" => (tr("字段"), tr("字段名不可重复")),
+            "list" => (tr("元素"), tr("按行序写入")),
+            "set" | "zset" => (tr("成员"), tr("成员不可重复")),
+            _ => (tr("消息"), tr("每行一条，自动生成 ID")),
         };
         let kind = self.kind;
         let mut bar = row()
@@ -439,13 +459,13 @@ impl Rows {
             bar = bar.child(tool(
                 "undo-remove",
                 "undo-2",
-                "撤销上次删行",
+                tr("撤销上次删行"),
                 BLUE,
                 cx,
                 move |d, w, c| {
                     if let Some(table) = d.rows_mut(kind) {
                         table.undo_remove(w, c);
-                        d.note("已恢复上次移除的草稿行");
+                        d.note(tr("已恢复上次移除的草稿行"));
                     }
                 },
             ));
@@ -470,14 +490,17 @@ impl Rows {
                     });
                 })
                 .px_1()
-                .child(muted("填入示例").text_color(palette::rgb(BLUE))),
+                .child(muted(tr("填入示例")).text_color(palette::rgb(BLUE))),
             );
         }
         let paste = clickable("paste-rows", cx, move |d, w, c| {
             if let Some(table) = d.rows_mut(kind) {
                 match table.paste(w, c) {
-                    Ok(n) => d.note(format!("已粘贴 {n} 行到草稿，请核对后提交")),
-                    Err(error) => d.fail(format!("未粘贴 · {error}")),
+                    Ok(n) => d.note(tf!(
+                        "已粘贴 {n} 行到草稿，请核对后提交",
+                        "Pasted {n} rows. Review before submitting."
+                    )),
+                    Err(error) => d.fail(tf!("未粘贴 · {error}", "Paste failed · {error}")),
                 }
             }
         })
@@ -487,7 +510,7 @@ impl Rows {
         .h(px(27.))
         .px_1()
         .child(glyph("clipboard-paste", 14., MUTED))
-        .child(muted("粘贴多行"))
+        .child(muted(tr("粘贴多行")))
         .tooltip(move |w, c| Tooltip::new(paste_hint(kind)).build(w, c));
         bar.child(paste).child(
             btn("add-row", "", false, cx, move |d, w, c| {
@@ -498,7 +521,7 @@ impl Rows {
             .px_2()
             .h(px(27.))
             .child(glyph("plus", 14., BLUE))
-            .child("新增行"),
+            .child(tr("新增行")),
         )
     }
 
@@ -508,17 +531,17 @@ impl Rows {
             .flex_1()
             .gap_2()
             .when(kind == "hash", |r| {
-                r.child(muted("字段名").w(relative(0.36)))
-                    .child(muted("字段值").flex_1())
+                r.child(muted(tr("字段名")).w(relative(0.36)))
+                    .child(muted(tr("字段值")).flex_1())
             })
             .when(kind == "zset", |r| {
-                r.child(muted("成员").flex_1())
-                    .child(muted("分数").w(relative(0.36)))
+                r.child(muted(tr("成员")).flex_1())
+                    .child(muted(tr("分数")).w(relative(0.36)))
             })
-            .when(kind == "list", |r| r.child(muted("元素值")))
-            .when(kind == "set", |r| r.child(muted("成员值")))
+            .when(kind == "list", |r| r.child(muted(tr("元素值"))))
+            .when(kind == "set", |r| r.child(muted(tr("成员值"))))
             .when(kind == "stream", |r| {
-                r.child(muted("消息内容 · JSON 字段值对"))
+                r.child(muted(tr("消息内容 · JSON 字段值对")))
             });
         let mut list = col()
             .id("draft-rows")
@@ -535,7 +558,10 @@ impl Rows {
             let remove = clickable("remove-row", cx, move |d, w, c| {
                 if let Some(table) = d.rows_mut(kind) {
                     table.remove(id, w, c);
-                    d.note(format!("已移除草稿第 {n} 行，可撤销"));
+                    d.note(tf!(
+                        "已移除草稿第 {n} 行，可撤销",
+                        "Removed row {n}. Undo available."
+                    ));
                 }
             })
             .size(px(28.))
@@ -543,7 +569,7 @@ impl Rows {
             .rounded_md()
             .hover(|r| r.bg(palette::rgb(0x46272e)))
             .child(glyph("trash", 14., MUTED))
-            .tooltip(move |w, c| Tooltip::new(format!("删除第 {n} 行")).build(w, c));
+            .tooltip(move |w, c| Tooltip::new(tf!("删除第 {n} 行", "Remove row {n}")).build(w, c));
             list = list.child(
                 row()
                     .id(("draft-row", id))
@@ -571,7 +597,7 @@ impl Rows {
                 row()
                     .justify_center()
                     .py_4()
-                    .child(muted("点击「新增行」添加第一项")),
+                    .child(muted(tr("点击「新增行」添加第一项"))),
             );
         }
         col()

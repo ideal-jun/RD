@@ -1,4 +1,6 @@
 use super::*;
+use desk_core::i18n::tr;
+use desk_core::tf;
 
 fn tag(p: &Peer) -> Div {
     badge(
@@ -27,15 +29,15 @@ impl Desk {
         let mut top = row()
             .gap_2()
             .flex_shrink_0()
-            .child(label("节点全部 DB"))
+            .child(label(tr("节点全部 DB")))
             .child(muted(if state.refreshed_at.is_empty() {
                 "".into()
             } else {
-                format!("{} 更新", state.refreshed_at)
+                tf!("{} 更新", "Updated {}", state.refreshed_at)
             }))
             .child(spacer());
         if self.locked {
-            top = top.child(badge("生产只读", AMBER));
+            top = top.child(badge(tr("生产只读"), AMBER));
         }
         top = top
             .child(
@@ -46,7 +48,7 @@ impl Desk {
                         14.,
                         if state.auto { BLUE } else { MUTED },
                     ))
-                    .child(muted("3 秒刷新")),
+                    .child(muted(tr("3 秒刷新"))),
             )
             .child(
                 btn("refresh-clients", "", false, c, |s, _, _| {
@@ -55,20 +57,20 @@ impl Desk {
                 })
                 .child(glyph("refresh-cw", 14., MUTED))
                 .child(if state.fetching {
-                    "刷新中…"
+                    tr("刷新中…")
                 } else {
-                    "刷新"
+                    tr("刷新")
                 }),
             );
         body = body.child(top).child(
             strip()
-                .child(metric("客户端", rows.len().to_string(), FG))
-                .child(metric("阻塞", count('b').to_string(), AMBER))
-                .child(metric("发布订阅", count('P').to_string(), GREEN))
-                .child(metric("已知连接内存", optional(bytes), BLUE)),
+                .child(metric(tr("客户端"), rows.len().to_string(), FG))
+                .child(metric(tr("阻塞"), count('b').to_string(), AMBER))
+                .child(metric(tr("发布订阅"), count('P').to_string(), GREEN))
+                .child(metric(tr("已知连接内存"), optional(bytes), BLUE)),
         );
         let mut order = segments();
-        for (i, name) in ["ID ↓", "空闲 ↓", "内存 ↓"].into_iter().enumerate() {
+        for (i, name) in ["ID ↓", tr("空闲 ↓"), tr("内存 ↓")].into_iter().enumerate() {
             order = order.child(segment(
                 name,
                 name,
@@ -92,7 +94,7 @@ impl Desk {
                             .prefix(glyph("search", 14., MUTED)),
                     ),
                 )
-                .child(muted(format!("{} 条", state.visible.len())))
+                .child(muted(tf!("{} 条", "{} entries", state.visible.len())))
                 .child(order),
         );
         if !state.client_error.is_empty() || !state.peers.warnings.is_empty() {
@@ -107,23 +109,23 @@ impl Desk {
         }
         let mut table = frame().flex_1().child(
             table_header()
-                .child(muted("地址 / 来源节点").text_size(px(11.)).flex_1())
-                .child(column("客户端 / 用户", 112.))
-                .child(column("状态", 65.))
+                .child(muted(tr("地址 / 来源节点")).text_size(px(11.)).flex_1())
+                .child(column(tr("客户端 / 用户"), 112.))
+                .child(column(tr("状态"), 65.))
                 .child(column("DB", 32.))
-                .child(column("最近命令", 83.))
-                .child(column("空闲", 66.).text_right())
-                .child(column("内存", 90.).text_right()),
+                .child(column(tr("最近命令"), 83.))
+                .child(column(tr("空闲"), 66.).text_right())
+                .child(column(tr("内存"), 90.).text_right()),
         );
         if state.visible.is_empty() {
             table = table.child(empty(
                 "users-round",
                 if state.fetching {
-                    "正在刷新…"
+                    tr("正在刷新…")
                 } else {
-                    "暂无匹配的客户端"
+                    tr("暂无匹配的客户端")
                 },
-                "可输入地址、名称、用户、命令或 DB 编号筛选。",
+                tr("可输入地址、名称、用户、命令或 DB 编号筛选。"),
             ));
         } else {
             table = table.child(
@@ -142,38 +144,40 @@ impl Desk {
         body = body.child(table);
         if let Some(p) = state.selection() {
             let mut action = row().gap_2().flex_shrink_0();
-            if let Some(why) = p.protected().or(self.locked.then_some("生产只读")) {
+            if let Some(why) = p.protected().or(self.locked.then_some(tr("生产只读"))) {
                 action = action
                     .child(glyph("shield-check", 15., BLUE))
                     .child(muted(why));
             } else if state.closing || state.fetching {
                 action = action.child(muted(if state.closing {
-                    "正在断开…"
+                    tr("正在断开…")
                 } else {
-                    "正在核对…"
+                    tr("正在核对…")
                 }));
             } else {
                 action = action.child(
                     btn("close-peer", "", false, c, |s, _, _| s.review_close())
                         .text_color(palette::rgb(RED))
                         .child(glyph("unplug", 14., RED))
-                        .child("断开客户端"),
+                        .child(tr("断开客户端")),
                 );
             }
             let addr = p.addr.clone();
             body=body.child(frame().p_3().gap_2().flex_shrink_0()
                 .child(row().gap_2().child(label(format!("#{}",p.id)))
                     .child(mono(&p.addr).truncate())
-                    .child(tool("copy-address","copy","复制客户端地址",MUTED,c,move|s,_,c|{
-                        c.write_to_clipboard(ClipboardItem::new_string(addr.clone()));s.note("已复制客户端地址");
+                    .child(tool("copy-address","copy",tr("复制客户端地址"),MUTED,c,move|s,_,c|{
+                        c.write_to_clipboard(ClipboardItem::new_string(addr.clone()));s.note(tr("已复制客户端地址"));
                     }))
-                    .child(muted(format!("来自 {}",p.node)).truncate().flex_1()).child(action))
-                .child(muted(format!("已连接 {}    ·    标记 {}    ·    订阅 {}    ·    输出缓冲 {}    ·    用户 {}",
-                    elapsed(p.age),p.flags,p.subscriptions,optional(p.output),text_or(&p.user,"未知"))).truncate()));
+                    .child(muted(tf!("来自 {}", "From {}",p.node)).truncate().flex_1()).child(action))
+                .child(muted(tf!("已连接 {}    ·    标记 {}    ·    订阅 {}    ·    输出缓冲 {}    ·    用户 {}", "Connected {}    ·    Flags {}    ·    Subs {}    ·    Buffer {}    ·    User {}",
+                    elapsed(p.age),p.flags,p.subscriptions,optional(p.output),text_or(&p.user,tr("未知")))).truncate()));
         } else {
             body = body.child(
-                muted("选择客户端查看连接详情。断开操作需要确认，应用自身和复制连接受保护。")
-                    .text_size(px(11.)),
+                muted(tr(
+                    "选择客户端查看连接详情。断开操作需要确认，应用自身和复制连接受保护。",
+                ))
+                .text_size(px(11.)),
             );
         }
         body

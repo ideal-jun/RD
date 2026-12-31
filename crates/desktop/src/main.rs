@@ -1,5 +1,7 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 use anyhow::{Context as _, Result, ensure};
+use desk_core::i18n::tr;
+use desk_core::tf;
 use desk_core::{APP_NAME, Mode, Profile, Risk, Secrets};
 use desk_redis_client::{
     Action as Edit, Added, Change, Document, InsertAt, MemberMode, Metrics, Saved, Scan, SlowEntry,
@@ -22,6 +24,7 @@ mod completion;
 mod consumers;
 mod databases;
 mod journal;
+mod language;
 mod learning;
 mod library;
 mod messages;
@@ -85,7 +88,7 @@ fn main() {
                 #[cfg(target_os = "linux")]
                 icon: Some(std::sync::Arc::new(
                     image::load_from_memory(views::APP_ICON)
-                        .expect("无法加载 RD 图标")
+                        .unwrap_or_else(|e| panic!("{}: {e}", tr("无法加载 RD 图标")))
                         .into_rgba8(),
                 )),
                 titlebar: Some(TitlebarOptions {
@@ -99,7 +102,7 @@ fn main() {
                 window.activate_window();
                 cx.new(|cx| Desk::new(runtime, start, window, cx))
             })
-            .expect("无法打开 RD");
+            .unwrap_or_else(|e| panic!("{}: {e}", tr("无法打开 RD")));
             cx.activate(true);
         });
     rt.shutdown_timeout(Duration::from_secs(1));
@@ -108,6 +111,7 @@ type Cx<'a> = Context<'a, Desk>;
 type Field = Entity<InputState>;
 fn input(s: &str, placeholder: &str, mask: bool, w: &mut Window, cx: &mut App) -> Field {
     cx.new(|cx| {
+        language::watch_hint!(cx, w, InputState);
         InputState::new(w, cx)
             .placeholder(placeholder.to_string())
             .masked(mask)
@@ -122,6 +126,7 @@ fn val(input: &Field, cx: &App) -> String {
 }
 fn value_editor(w: &mut Window, cx: &mut Cx) -> Entity<EditorState> {
     let editor = cx.new(|cx| {
+        language::watch_hint!(cx, w, EditorState);
         let mut editor = EditorState::new(w, cx)
             .replaceable(true)
             .searchable(false)
@@ -368,7 +373,7 @@ impl Workspace {
             locked: false,
             busy: 0,
             tab: Tab::Home,
-            status: "就绪".into(),
+            status: tr("就绪").into(),
             err: false,
             confirm: None,
             pending: None,
@@ -393,8 +398,8 @@ impl Workspace {
 }
 impl DatabaseView {
     fn new(uid: u64, w: &mut Window, cx: &mut Cx) -> Self {
-        let pattern = input("", "搜索 Key 或模式", false, w, cx);
-        let cmd = input("", "输入命令，如 GET order:1042", false, w, cx);
+        let pattern = input("", tr("搜索 Key 或模式"), false, w, cx);
+        let cmd = input("", tr("输入命令，如 GET order:1042"), false, w, cx);
         cx.subscribe(&pattern, move |this, field, event: &InputEvent, cx| {
             if this.uid != uid || this.pattern != field {
                 return;
@@ -477,7 +482,7 @@ impl Desk {
                     || ws.console.running.is_some()
             });
         if busy {
-            self.fail("操作仍在进行，请先停止或等待完成后再退出");
+            self.fail(tr("操作仍在进行，请先停止或等待完成后再退出"));
             cx.notify();
             return false;
         }
@@ -488,11 +493,14 @@ impl Desk {
         self.exit_prompt = true;
         let answer = w.prompt(
             PromptLevel::Warning,
-            &format!("仍有 {drafts} 份未保存的 Key 草稿"),
-            Some("退出将丢弃所有连接和 DB 中的草稿，包括后台标签页。"),
+            &tf!(
+                "仍有 {drafts} 份未保存的 Key 草稿",
+                "{drafts} unsaved key drafts"
+            ),
+            Some(tr("退出将丢弃所有连接和 DB 中的草稿，包括后台标签页。")),
             &[
-                PromptButton::cancel("继续编辑"),
-                PromptButton::new("放弃草稿并退出"),
+                PromptButton::cancel(tr("继续编辑")),
+                PromptButton::new(tr("放弃草稿并退出")),
             ],
             cx,
         );
@@ -538,7 +546,10 @@ impl Desk {
                 }
                 self.pending = None;
                 if reply.ticket.is_some() && self.page.doc.is_none() && self.page.added.is_some() {
-                    self.fail(format!("已添加，重新读取失败 · {e:#}"));
+                    self.fail(tf!(
+                        "已添加，重新读取失败 · {e:#}",
+                        "Added, but reload failed · {e:#}"
+                    ));
                 } else {
                     self.fail(format!("{e:#}"))
                 }
@@ -630,11 +641,13 @@ impl Desk {
         });
         let focus = cx.focus_handle();
         w.focus(&focus, cx);
-        let live = Workspace::new(1, &runtime, w, cx);
         let (store, storage_error) = match Store::open() {
             Ok(db) => (Some(db), None),
             Err(e) => (None, Some(e.to_string())),
         };
+        let language = store.as_ref().and_then(|s| s.language().ok().flatten());
+        language::Language::apply(language.as_deref() == Some("en"), cx);
+        let live = Workspace::new(1, &runtime, w, cx);
         let theme = palette::Choice::load(store.as_ref());
         theme.apply(w, cx);
         cx.observe_window_appearance(w, |s, w, c| {
@@ -659,7 +672,7 @@ impl Desk {
                                         if this.tab == Tab::Settings && this.settings.p.id == id {
                                             this.go_home(w, c);
                                         }
-                                        this.note("已删除连接配置");
+                                        this.note(tr("已删除连接配置"));
                                     }
                                     Some(CatalogChange::Save(message)) => this.note(message),
                                     None => {}
@@ -668,7 +681,8 @@ impl Desk {
                                     this.clear_unmatched_filter(w, c);
                                 }
                             }
-                            Err(e) => this.fail(format!("配置更新失败 · {e:#}")),
+                            Err(e) => this
+                                .fail(tf!("配置更新失败 · {e:#}", "Profile update failed · {e:#}")),
                         }
                         c.notify();
                     })
@@ -705,7 +719,10 @@ impl Desk {
         if let Some(store) = &d.store {
             match store.list() {
                 Ok(profiles) => d.update_catalog(profiles),
-                Err(e) => d.storage_error = Some(format!("无法读取连接配置 · {e}")),
+                Err(e) => {
+                    d.storage_error =
+                        Some(tf!("无法读取连接配置 · {e}", "Cannot read profiles · {e}"))
+                }
             }
         }
         match start {
@@ -720,7 +737,7 @@ impl Desk {
     }
     fn update_profile(&mut self, request: Req, change: CatalogChange) {
         if self.catalog_pending.is_some() {
-            self.fail("正在更新连接配置，请稍候");
+            self.fail(tr("正在更新连接配置，请稍候"));
             return;
         }
         match self.catalog.send(request, None) {
@@ -820,7 +837,7 @@ impl Desk {
                 }
                 self.settings = form::Form::new(p, s, w, cx);
                 self.settings.credentials_loaded = true;
-                self.note("编辑连接")
+                self.note(tr("编辑连接"))
             }
             Event::Connected(mut p, msg) => {
                 // The worker may be reconnecting with a profile renamed since it started.
@@ -839,7 +856,7 @@ impl Desk {
                 if first || self.tab == Tab::Settings {
                     self.tab = Tab::Data;
                 }
-                self.note("连接成功");
+                self.note(tr("连接成功"));
                 self.history.clear();
                 self.refresh_keys();
                 self.warning = msg;
@@ -849,7 +866,7 @@ impl Desk {
             Event::Databases(list) => self.receive_databases(list),
             Event::SelectedDb(result) => self.finish_db_switch(result, w, cx),
             Event::Disconnected => {
-                self.note("连接已断开");
+                self.note(tr("连接已断开"));
                 self.tab = Tab::Settings
             }
             Event::Lost(s) => {
@@ -873,7 +890,8 @@ impl Desk {
                 ws.messages.subscription = None;
                 ws.messages.paused = false;
                 ws.messages.waiting = 0;
-                ws.messages.error = Some("连接已中断，重连后请重新订阅。历史消息仅供参考。".into());
+                ws.messages.error =
+                    Some(tr("连接已中断，重连后请重新订阅。历史消息仅供参考。").into());
                 ws.messages.receipt = None;
                 for view in std::iter::once(&mut ws.database).chain(ws.other_dbs.values_mut()) {
                     view.analysis.reset_session();
@@ -908,9 +926,9 @@ impl Desk {
             Event::Locked(l) => {
                 self.locked = l;
                 self.note(if l {
-                    "生产环境已锁定"
+                    tr("生产环境已锁定")
                 } else {
-                    "当前会话已解锁"
+                    tr("当前会话已解锁")
                 })
             }
             Event::Preview(file, path) => self.review_import(file, path, w, cx),
@@ -935,11 +953,15 @@ impl Desk {
                     self.warning = b.warning
                 }
                 if !self.warning.is_empty() {
-                    self.fail(format!("结果可能不完整 · {}", self.warning))
+                    self.fail(tf!(
+                        "结果可能不完整 · {}",
+                        "Results may be incomplete · {}",
+                        self.warning
+                    ))
                 } else if self.search.literal().is_some() && self.keys.len() == 0 {
-                    self.note("未找到符合条件的 Key")
+                    self.note(tr("未找到符合条件的 Key"))
                 } else {
-                    self.note(format!("已加载 {} 个 Key", self.keys.len()))
+                    self.note(tf!("已加载 {} 个 Key", "Loaded {} keys", self.keys.len()))
                 }
                 if jump && let Some(key) = self.keys.keys().first() {
                     self.intent(Intent::Key(key.clone()), w, cx);
@@ -978,9 +1000,13 @@ impl Desk {
                 self.reset_member_scroll(selected);
                 self.select(selected, w, cx);
                 if let Some(a) = &self.page.added {
-                    self.note(format!("已添加 {} 项，原过期时间不变", a.count))
+                    self.note(tf!(
+                        "已添加 {} 项，原过期时间不变",
+                        "Added {} items. TTL unchanged.",
+                        a.count
+                    ))
                 } else {
-                    self.note("读取完成")
+                    self.note(tr("读取完成"))
                 }
             }
             Event::Ttl(key, ms) => self.received_ttl(&key, ms),
@@ -1001,21 +1027,23 @@ impl Desk {
                     Saved::Ttl(_) => unreachable!(),
                     Saved::Emptied => {
                         self.remove_deleted_key(&m.key, w, cx);
-                        self.note("已删除最后一项，Redis 已移除该 Key");
+                        self.note(tr("已删除最后一项，Redis 已移除该 Key"));
                     }
                     Saved::HashConflicts(conflicts) => {
                         let count = conflicts.len();
                         if let Some(grid) = &mut self.page.grid {
                             grid.mark_conflicts(conflicts);
                         }
-                        self.fail(format!("{count} 个字段已变化或已存在，本批未写入"));
+                        self.fail(tf!(
+                            "{count} 个字段已变化或已存在，本批未写入",
+                            "{count} fields changed or already exist. Nothing written."
+                        ));
                     }
                     Saved::Occupied(indices) => {
                         if let Some(form) = &mut self.page.appending {
                             form.table.mark_occupied(&indices, w, cx);
                         }
-                        self.fail(format!(
-                            "{} 项已存在，本次未写入。已标出冲突行。",
+                        self.fail(tf!("{} 项已存在，本次未写入。已标出冲突行。", "{} items already exist. Nothing written. Conflicting rows highlighted.",
                             indices.len()
                         ));
                     }
@@ -1032,7 +1060,11 @@ impl Desk {
                         self.page.original.clear();
                         self.write(String::new(), w, cx);
                         set(&self.page.filter, "", w, cx);
-                        self.note(format!("已添加 {} 项，正在刷新数据", added.count));
+                        self.note(tf!(
+                            "已添加 {} 项，正在刷新数据",
+                            "Added {} items. Refreshing…",
+                            added.count
+                        ));
                         self.send(Req::Get(m.key, cursor, start, MemberMode::Browse));
                         if self.reads.document.is_some() {
                             self.page.added = Some(added);
@@ -1043,7 +1075,7 @@ impl Desk {
                             self.grid_saved(changes, w, cx);
                             return;
                         }
-                        self.note("操作成功");
+                        self.note(tr("操作成功"));
                         self.page.conflict = None;
                         self.page.original = self.page.text(cx);
                         self.page.inline = None;
@@ -1085,7 +1117,7 @@ impl Desk {
                             Edit::Remove | Edit::GroupDelete | Edit::GroupAdd | Edit::PatchHash(_)
                         ) {
                             self.received_ttl(&m.key, -2);
-                            self.fail("Key 已不存在，操作已取消，草稿已保留");
+                            self.fail(tr("Key 已不存在，操作已取消，草稿已保留"));
                             return;
                         }
                         self.page.expiry = None;
@@ -1096,15 +1128,20 @@ impl Desk {
                         self.page.original.clear();
                         self.page.conflict = None;
                         self.write(String::new(), w, cx);
-                        self.fail("Key 已不存在，已保留草稿。请核对内容、名称与 TTL 后重建。")
+                        self.fail(tr(
+                            "Key 已不存在，已保留草稿。请核对内容、名称与 TTL 后重建。",
+                        ))
                     }
                     Saved::Changed(latest) => {
                         self.page.conflict = Some(latest);
-                        self.fail("检测到并发修改，未写入")
+                        self.fail(tr("检测到并发修改，未写入"))
                     }
                     Saved::Conflict(reason) => {
                         self.page.conflict = None;
-                        self.fail(format!("未写入，草稿已保留 · {reason}"))
+                        self.fail(tf!(
+                            "未写入，草稿已保留 · {reason}",
+                            "Not written. Draft retained · {reason}"
+                        ))
                     }
                 }
             }
@@ -1140,7 +1177,7 @@ impl Desk {
                 self.logs_loading = false;
                 self.logs = rows;
                 if self.tab == Tab::Slow {
-                    self.note("已读取慢查询")
+                    self.note(tr("已读取慢查询"))
                 }
             }
             Event::Note(s) => self.note(s),
@@ -1232,7 +1269,7 @@ impl Desk {
     }
     fn intent(&mut self, op: Intent, w: &mut Window, cx: &mut Cx) {
         if self.pending.is_some() {
-            self.fail("请等待写入结果");
+            self.fail(tr("请等待写入结果"));
             return;
         }
         if self.confirm.is_some() || self.dialog.is_some() {
@@ -1253,7 +1290,7 @@ impl Desk {
         }
         if matches!(op, Intent::Connect(..) | Intent::Disconnect) && self.console.running.is_some()
         {
-            self.fail("请先停止脚本或等待当前命令结束");
+            self.fail(tr("请先停止脚本或等待当前命令结束"));
             return;
         }
         let discards = match &op {
@@ -1291,7 +1328,7 @@ impl Desk {
             }
             Intent::CancelCreate => {
                 self.close_page(self.page.id, w, cx);
-                self.note("已取消创建");
+                self.note(tr("已取消创建"));
             }
             Intent::SelectRow(i) => self.select(i, w, cx),
             Intent::Reload => {
@@ -1330,31 +1367,38 @@ impl Desk {
                 self.page
                     .member_scroll
                     .scroll_to_item(self.page.selected, ScrollStrategy::Center);
-                self.note("已取消添加");
+                self.note(tr("已取消添加"));
             }
         }
     }
     fn change(&self, mut action: Edit, cx: &App) -> Result<Change> {
-        ensure!(self.active.is_some(), "请先建立连接");
-        ensure!(!self.locked, "生产环境只读");
+        ensure!(self.active.is_some(), tr("请先建立连接"));
+        ensure!(!self.locked, tr("生产环境只读"));
         if action == Edit::Create {
             let change = self
                 .page
                 .new_key
                 .as_ref()
-                .context("请先打开新建 Key")?
+                .context(tr("请先打开新建 Key"))?
                 .change(cx)?;
             ensure!(
                 self.page_for(&change.key).is_none(),
-                "同名 Key 已在标签页中打开，请核对名称或先关闭旧标签"
+                tr("同名 Key 已在标签页中打开，请核对名称或先关闭旧标签")
             );
             return Ok(change);
         }
-        let d = self.page.doc.as_ref().context("请选择 Key")?;
-        ensure!(!d.truncated || action == Edit::Delete, "部分预览不可保存");
+        let d = self.page.doc.as_ref().context(tr("请选择 Key"))?;
+        ensure!(
+            !d.truncated || action == Edit::Delete,
+            tr("部分预览不可保存")
+        );
         let kind = d.kind.clone();
         if action == Edit::Append {
-            let form = self.page.appending.as_ref().context("请先打开添加表格")?;
+            let form = self
+                .page
+                .appending
+                .as_ref()
+                .context(tr("请先打开添加表格"))?;
             return Ok(Change {
                 action: Edit::AppendRows(form.table.checked(cx)?, form.position),
                 key: d.key.clone(),
@@ -1368,7 +1412,7 @@ impl Desk {
         if action == Edit::Update && self.page.checks_json() {
             ensure!(
                 !self.page.pending_json_path(cx),
-                "路径尚未查询，请先还原路径或查询后再编辑"
+                tr("路径尚未查询，请先还原路径或查询后再编辑")
             );
             json::validate(&self.page.editor.read(cx).value()).map_err(anyhow::Error::msg)?;
         }
@@ -1379,8 +1423,8 @@ impl Desk {
                 .doc
                 .as_ref()
                 .and_then(|d| d.rows.get(self.page.selected))
-                .context("请先选择编辑项")?;
-            ensure!(!row.binary, "二进制预览只读");
+                .context(tr("请先选择编辑项"))?;
+            ensure!(!row.binary, tr("二进制预览只读"));
             if kind == "zset" && action == Edit::Update && field != row.field {
                 action = Edit::Rename(field.clone())
             }
@@ -1407,7 +1451,7 @@ impl Desk {
     }
     fn commit(&mut self, m: Change, confirmed: bool) {
         if self.pending.is_some() || self.busy > 0 {
-            self.fail("请等待当前操作结束再提交");
+            self.fail(tr("请等待当前操作结束再提交"));
             return;
         }
         self.pending = Some(m.clone());

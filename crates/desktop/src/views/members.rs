@@ -1,6 +1,8 @@
 //! Collection detail and the read-only reference above an addition draft.
 use super::*;
 use crate::rows::Append;
+use desk_core::i18n::tr;
+use desk_core::tf;
 
 const MEMBER_HEIGHT: Pixels = px(30.);
 
@@ -57,38 +59,46 @@ impl PageHistory {
 fn page_caption(d: &Document) -> String {
     if d.mode == MemberMode::Exact {
         return if let Some((ascending, descending)) = d.ranks {
-            format!("高分第 {descending} 名 · 低分第 {ascending} 名")
+            tf!(
+                "高分第 {descending} 名 · 低分第 {ascending} 名",
+                "Rank · High {descending} · Low {ascending}"
+            )
         } else if d.rows.is_empty() {
-            "未找到".into()
+            tr("未找到").into()
         } else if d.kind == "set" {
-            "成员存在".into()
+            tr("成员存在").into()
         } else {
-            "精确匹配".into()
+            tr("精确匹配").into()
         };
     }
     if d.mode == MemberMode::Value {
-        return format!("本批匹配 {} 项", d.rows.len());
+        return tf!("本批匹配 {} 项", "{} matches", d.rows.len());
     }
     if matches!(d.kind.as_str(), "list" | "zset") && !d.rows.is_empty() {
-        return format!("第 {}–{} 项", d.cursor + 1, d.cursor + d.rows.len() as u64);
+        return tf!(
+            "第 {}–{} 项",
+            "Items {}–{}",
+            d.cursor + 1,
+            d.cursor + d.rows.len() as u64
+        );
     }
     if matches!(d.kind.as_str(), "hash" | "set") && !d.filter.is_empty() {
-        return format!("本批匹配 {} 项", d.rows.len());
+        return tf!("本批匹配 {} 项", "{} matches", d.rows.len());
     }
-    format!("本批 {} 项", d.rows.len())
+    tf!("本批 {} 项", "{} items", d.rows.len())
 }
 
 fn hint(kind: &str, mode: MemberMode) -> &'static str {
     match (kind, mode) {
-        ("hash", MemberMode::Exact) => "完整字段名",
-        ("set", MemberMode::Exact) => "完整成员名",
-        ("hash" | "list", MemberMode::Value) => "值包含的文本",
-        ("hash", _) => "字段模式，如 user:* 或 =精确字段",
-        ("set", _) => "成员模式，如 user:* 或 =精确成员",
-        ("zset", _) => "输入成员名，查分数和排名",
-        ("list", _) => "索引，从 0 开始，-1 为末项",
-        ("stream", _) => "起始 ID [结束 ID]，支持毫秒时间戳",
-        _ => "JSON 路径，如 .shipping.city",
+        ("hash", MemberMode::Exact) => tr("完整字段名"),
+        ("set", MemberMode::Exact) => tr("完整成员名"),
+        ("hash" | "list", MemberMode::Value) => tr("值包含的文本"),
+        ("hash", _) => tr("字段模式，如 user:* 或 =精确字段"),
+        ("set", _) => tr("成员模式，如 user:* 或 =精确成员"),
+        ("zset", _) => tr("输入成员名，查分数和排名"),
+        ("list", _) => tr("索引，从 0 开始，-1 为末项"),
+        ("stream", _) => tr("起始 ID [结束 ID]，支持毫秒时间戳"),
+        _ => tr("JSON 路径，如 .shipping.city"),
     }
 }
 
@@ -131,9 +141,9 @@ impl Desk {
     pub(super) fn member_search(&self, d: &Document, cx: &mut Cx) -> Div {
         use MemberMode::*;
         let choices: &[(MemberMode, &str)] = match d.kind.as_str() {
-            "hash" => &[(Browse, "模式"), (Exact, "字段"), (Value, "值")],
-            "set" => &[(Browse, "模式"), (Exact, "成员")],
-            "list" => &[(Exact, "索引"), (Value, "值")],
+            "hash" => &[(Browse, tr("模式")), (Exact, tr("字段")), (Value, tr("值"))],
+            "set" => &[(Browse, tr("模式")), (Exact, tr("成员"))],
+            "list" => &[(Exact, tr("索引")), (Value, tr("值"))],
             _ => &[],
         };
         let mut bar = row().flex_shrink_0().gap_2();
@@ -167,7 +177,11 @@ impl Desk {
             bar = bar.child(
                 btn(
                     "order-zset",
-                    if desc { "高分在前" } else { "低分在前" },
+                    if desc {
+                        tr("高分在前")
+                    } else {
+                        tr("低分在前")
+                    },
                     false,
                     cx,
                     move |s, w, c| {
@@ -200,7 +214,7 @@ impl Desk {
             ),
         )
         .child(
-            btn("find-member", "查询", false, cx, |s, w, c| {
+            btn("find-member", tr("查询"), false, cx, |s, w, c| {
                 s.intent(Intent::Reload, w, c)
             })
             .px_2(),
@@ -210,7 +224,7 @@ impl Desk {
             |bar| {
                 let key = d.key.clone();
                 bar.child(
-                    btn("reset-members", "全部", false, cx, move |s, w, c| {
+                    btn("reset-members", tr("全部"), false, cx, move |s, w, c| {
                         s.intent(Intent::Open(key.clone(), 0, String::new(), Browse), w, c)
                     })
                     .px_2(),
@@ -234,10 +248,10 @@ impl Desk {
         let text = self.page.text(cx);
         if self.page.presentation.is_some() || text.contains(['\n', '\r']) || text.len() > 16384 {
             self.page.editor.update(cx, |e, c| e.focus(w, c));
-            self.note("已在下方编辑器打开完整字段值");
+            self.note(tr("已在下方编辑器打开完整字段值"));
             return;
         }
-        let input = input(&text, "空字符串", false, w, cx);
+        let input = input(&text, tr("空字符串"), false, w, cx);
         cx.subscribe(&input, |s, field, event: &InputEvent, c| {
             if s.page.inline.as_ref() != Some(&field) || s.tab != Tab::Data {
                 return;
@@ -309,7 +323,7 @@ impl Desk {
             controls = controls.child(tool(
                 "first",
                 "chevrons-left",
-                "首批",
+                tr("首批"),
                 MUTED,
                 cx,
                 move |s, w, c| s.intent(Intent::Open(k.clone(), 0, filter.clone(), mode), w, c),
@@ -320,7 +334,7 @@ impl Desk {
         {
             let key = d.key.clone();
             controls = controls.child(
-                btn("previous", "上一批", false, cx, move |s, w, c| {
+                btn("previous", tr("上一批"), false, cx, move |s, w, c| {
                     s.intent(
                         Intent::Open(key.clone(), cursor, filter.clone(), mode),
                         w,
@@ -337,9 +351,9 @@ impl Desk {
                 btn(
                     "next",
                     if mode == MemberMode::Value {
-                        "继续查找"
+                        tr("继续查找")
                     } else {
-                        "下一批"
+                        tr("下一批")
                     },
                     false,
                     cx,
@@ -353,7 +367,7 @@ impl Desk {
             .child(spacer())
             .when(d.kind == "hash", |r| {
                 r.child(
-                    btn("hash-grid", "表格编辑", false, cx, |s, w, c| {
+                    btn("hash-grid", tr("表格编辑"), false, cx, |s, w, c| {
                         s.open_grid(w, c)
                     })
                     .px_2(),
@@ -361,7 +375,7 @@ impl Desk {
             })
             .when(list, |r| {
                 r.child(
-                    btn("head", "头部插入", false, cx, |s, w, c| {
+                    btn("head", tr("头部插入"), false, cx, |s, w, c| {
                         s.intent(Intent::Append(InsertAt::Head), w, c)
                     })
                     .px_2(),
@@ -373,17 +387,21 @@ impl Desk {
                 })
                 .px_2()
                 .child(glyph("plus", 14., BLUE))
-                .child(if list { "尾部插入" } else { "批量添加" }),
+                .child(if list {
+                    tr("尾部插入")
+                } else {
+                    tr("批量添加")
+                }),
             )
     }
 
     pub(super) fn members(&self, d: &Document, reference: bool, cx: &mut Cx) -> Div {
         let (name, value, width) = match d.kind.as_str() {
-            "hash" => ("字段", "值", 0.36),
-            "zset" => ("成员", "分数", 0.65),
-            "list" => ("索引", "值", 0.18),
-            "stream" => ("消息 ID", "消息", 0.42),
-            _ => ("成员", "", 1.),
+            "hash" => (tr("字段"), tr("值"), 0.36),
+            "zset" => (tr("成员"), tr("分数"), 0.65),
+            "list" => (tr("索引"), tr("值"), 0.18),
+            "stream" => (tr("消息 ID"), tr("消息"), 0.42),
+            _ => (tr("成员"), "", 1.),
         };
         let line = || row().px_3().gap_3().flex_shrink_0().h(MEMBER_HEIGHT);
         let header = line()
@@ -391,20 +409,20 @@ impl Desk {
             .child(muted(name).w(relative(width)))
             .when(!value.is_empty(), |r| r.child(muted(value).flex_1()))
             .when(!reference && d.kind == "hash" && !self.locked, |r| {
-                r.child(muted("双击编辑值").text_size(px(11.)))
+                r.child(muted(tr("双击编辑值")).text_size(px(11.)))
             });
         let body = if d.rows.is_empty() {
             row()
                 .justify_center()
                 .py_3()
                 .child(muted(if d.next.is_some() {
-                    "本批没有匹配项，可继续查找"
+                    tr("本批没有匹配项，可继续查找")
                 } else if d.mode == MemberMode::Exact && d.kind == "set" {
-                    "该成员不在集合中"
+                    tr("该成员不在集合中")
                 } else if d.cursor != 0 {
-                    "本批没有匹配项，已到末尾"
+                    tr("本批没有匹配项，已到末尾")
                 } else {
-                    "没有匹配项"
+                    tr("没有匹配项")
                 }))
                 .into_any_element()
         } else {
@@ -465,12 +483,12 @@ impl Desk {
             .as_ref()
             .filter(|_| selected && d.kind == "hash");
         let left = if item.field.is_empty() {
-            "(空)"
+            tr("(空)")
         } else {
             &item.field
         };
         let right = if item.text.is_empty() {
-            "(空字符串)"
+            tr("(空字符串)")
         } else {
             &item.text
         };
@@ -535,13 +553,17 @@ impl Desk {
             .gap_2()
             .h(px(31.))
             .flex_shrink_0()
-            .child(label("现有数据"))
+            .child(label(tr("现有数据")))
             .child(muted(page_caption(d)).truncate())
             .child(spacer())
             .when(d.kind == "list", |r| {
-                r.child(segments().children(
-                    [("头部插入", InsertAt::Head), ("尾部插入", InsertAt::Tail)].map(
-                        |(title, pos)| {
+                r.child(
+                    segments().children(
+                        [
+                            (tr("头部插入"), InsertAt::Head),
+                            (tr("尾部插入"), InsertAt::Tail),
+                        ]
+                        .map(|(title, pos)| {
                             segment(title, title, form.position == pos, cx, move |desk, _, _| {
                                 if let Some(form) = &mut desk.page.appending {
                                     form.position = pos;
@@ -549,27 +571,27 @@ impl Desk {
                             })
                             .h(px(25.))
                             .px_2()
-                        },
+                        }),
                     ),
-                ))
+                )
             })
             .when(d.kind != "list", |r| {
-                r.child(muted("只读预览").text_size(px(11.)))
+                r.child(muted(tr("只读预览")).text_size(px(11.)))
             });
         let error = form.table.problem(cx);
         let ready = !readonly && !self.locked && self.active.is_some() && error.is_none();
         let (icon, tint, hint) = if self.locked || self.active.is_none() {
-            ("lock", AMBER, "连接并解锁后可添加".into())
+            ("lock", AMBER, tr("连接并解锁后可添加").into())
         } else if let Some(problem) = error {
             ("circle-alert", AMBER, problem)
         } else {
-            ("shield-check", MUTED, "保留原数据和过期时间".into())
+            ("shield-check", MUTED, tr("保留原数据和过期时间").into())
         };
         let submit = if ready {
             btn("submit", "", true, cx, |s, _, c| s.submit(Edit::Append, c))
                 .h(px(33.))
                 .child(glyph("plus", 14., 0xffffff))
-                .child(format!("添加 {count} 项"))
+                .child(tf!("添加 {count} 项", "Add {count}"))
                 .into_any_element()
         } else {
             row()
@@ -579,9 +601,9 @@ impl Desk {
                 .bg(palette::rgb(SELECT))
                 .flex_shrink_0()
                 .child(muted(if pending {
-                    "添加中…".to_string()
+                    tr("添加中…").to_string()
                 } else {
-                    format!("添加 {count} 项")
+                    tf!("添加 {count} 项", "Add {count}")
                 }))
                 .into_any_element()
         };
@@ -609,7 +631,7 @@ impl Desk {
                             .tooltip(move |w, c| Tooltip::new(hint.clone()).build(w, c)),
                     )
                     .child(
-                        btn("cancel-append", "取消", false, cx, |s, w, c| {
+                        btn("cancel-append", tr("取消"), false, cx, |s, w, c| {
                             s.intent(Intent::CancelAppend, w, c)
                         })
                         .h(px(33.)),

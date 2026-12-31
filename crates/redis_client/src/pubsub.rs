@@ -1,6 +1,7 @@
 //! One subscription socket per connected workspace. The bounded inbox keeps
 //! traffic out of the request/reply lane even when the desktop is paused.
 use super::*;
+use desk_core::i18n::tr;
 use futures_util::StreamExt;
 use redis::aio::{PubSub, PubSubSink};
 use std::{
@@ -21,7 +22,7 @@ pub struct Topic {
 fn valid_channel(name: &str) -> Result<()> {
     ensure!(
         !name.is_empty() && name.len() <= 4096 && !name.chars().any(char::is_control),
-        "频道或模式须为 1 到 4096 字节，不能含控制字符"
+        tr("频道或模式须为 1 到 4096 字节，不能含控制字符")
     );
     Ok(())
 }
@@ -33,7 +34,10 @@ pub struct Publication {
 impl Publication {
     pub fn validate(&self) -> Result<()> {
         valid_channel(&self.channel)?;
-        ensure!(self.body.len() <= 512 * 1024, "发布内容不能超过 512 KiB");
+        ensure!(
+            self.body.len() <= 512 * 1024,
+            tr("发布内容不能超过 512 KiB")
+        );
         Ok(())
     }
 }
@@ -112,7 +116,7 @@ impl Client {
             .keys()
             .next()
             .map(String::as_str)
-            .context("连接已断开")
+            .context(tr("连接已断开"))
     }
     async fn subscriber(&self) -> Result<Subscriber> {
         let addr = self.messaging_node()?;
@@ -122,7 +126,7 @@ impl Client {
             Ok::<_, anyhow::Error>((sub, tunnel))
         })
         .await
-        .context("订阅连接超时")??;
+        .context(tr("订阅连接超时"))??;
         let (sink, mut messages) = sub.split();
         let inbox = Inbox::default();
         let reader = inbox.clone();
@@ -163,15 +167,18 @@ impl Client {
             *slot = None;
         }
         if slot.is_none() {
-            ensure!(add, "订阅已断开");
+            ensure!(add, tr("订阅已断开"));
             *slot = Some(self.subscriber().await?);
         }
         let s = slot.as_mut().unwrap();
         ensure!(
             s.topics.contains(&topic) != add,
-            "已订阅或已取消，请检查列表"
+            tr("已订阅或已取消，请检查列表")
         );
-        ensure!(!add || s.topics.len() < 32, "每个连接最多同时订阅 32 项");
+        ensure!(
+            !add || s.topics.len() < 32,
+            tr("每个连接最多同时订阅 32 项")
+        );
         let result = timeout(Duration::from_secs(6), async {
             let name = &topic.name;
             match (topic.pattern, add) {
@@ -185,7 +192,7 @@ impl Client {
         match result {
             Err(_) => {
                 *slot = None;
-                bail!("订阅操作超时，订阅连接已关闭")
+                bail!(tr("订阅操作超时，订阅连接已关闭"))
             }
             Ok(Err(e)) => {
                 if s.topics.is_empty() || s.task.is_finished() {

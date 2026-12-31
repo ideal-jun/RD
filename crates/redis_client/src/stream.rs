@@ -1,5 +1,7 @@
 //! Read-only group inspection never uses XREADGROUP or changes the PEL.
 use super::*;
+use desk_core::i18n::tr;
+use desk_core::tf;
 
 pub const PENDING_PAGE: usize = 50;
 #[derive(Default, Clone, PartialEq, Eq)]
@@ -19,8 +21,9 @@ pub struct GroupInfo {
 }
 impl GroupInfo {
     pub fn summary(&self) -> String {
-        format!(
+        tf!(
             "{} · {} 位消费者 · {} 条待确认",
+            "{} · {} consumers · {} pending",
             String::from_utf8_lossy(&self.name),
             self.consumers,
             self.pending
@@ -70,13 +73,13 @@ impl StreamChange {
     pub fn validate(&self) -> Result<()> {
         ensure!(
             (1..=PENDING_PAGE).contains(&self.entries.len()),
-            "请选择本页的待确认消息"
+            tr("请选择本页的待确认消息")
         );
         let mut ids = std::collections::HashSet::new();
         for row in &self.entries {
             ensure!(
                 ids.insert(&row.id) && valid_id(&row.id),
-                "消息 ID 重复或格式无效"
+                tr("消息 ID 重复或格式无效")
             );
             if let Settlement::Claim {
                 target,
@@ -87,14 +90,17 @@ impl StreamChange {
                     !target.trim().is_empty()
                         && target.len() <= 1024
                         && !target.chars().any(char::is_control),
-                    "请填写有效的目标消费者"
+                    tr("请填写有效的目标消费者")
                 );
                 ensure!(
                     row.owner != target.as_bytes(),
-                    "{} 已属于目标消费者",
-                    row.id
+                    tf!(
+                        "{} 已属于目标消费者",
+                        "{} already assigned to target",
+                        row.id
+                    )
                 );
-                ensure!(*min_idle_ms <= i64::MAX as u64, "最小空闲时间过大");
+                ensure!(*min_idle_ms <= i64::MAX as u64, tr("最小空闲时间过大"));
             }
         }
         Ok(())
@@ -106,7 +112,8 @@ fn valid_id(s: &str) -> bool {
 }
 type Info = HashMap<String, Value>;
 fn field<'a>(row: &'a Info, name: &str) -> Result<&'a Value> {
-    row.get(name).with_context(|| format!("XINFO 缺少 {name}"))
+    row.get(name)
+        .with_context(|| tf!("XINFO 缺少 {name}", "XINFO missing {name}"))
 }
 fn number(row: &Info, name: &str) -> Result<u64> {
     Ok(display(field(row, name)?).parse()?)
@@ -168,7 +175,7 @@ impl Client {
         if let Some(wanted) = &query.group {
             ensure!(
                 groups.iter().any(|g| &g.name == wanted),
-                "消费组已不存在，请重新打开 Stream"
+                tr("消费组已不存在，请重新打开 Stream")
             );
         } else {
             // Prioritize work that can actually be inspected on first open.
@@ -203,7 +210,7 @@ impl Client {
         if let Some(name) = &q.consumer {
             ensure!(
                 page.consumers.iter().any(|c| &c.name == name),
-                "消费者已不存在，请重新打开 Stream"
+                tr("消费者已不存在，请重新打开 Stream")
             );
         }
         let mut pending = cmd("XPENDING");
@@ -232,7 +239,7 @@ impl Client {
         Ok(page)
     }
     pub async fn stream_entry(&mut self, key: &[u8], id: &str) -> Result<String> {
-        ensure!(valid_id(id), "无效的消息 ID");
+        ensure!(valid_id(id), tr("无效的消息 ID"));
         let mut c = self.conn(key).await?;
         let rows: Vec<Value> = cmd("XRANGE")
             .arg(key)
@@ -244,7 +251,7 @@ impl Client {
             .await?;
         let r = rows
             .first()
-            .context("原消息已删除或已被裁剪，仅保留待确认记录")?;
+            .context(tr("原消息已删除或已被裁剪，仅保留待确认记录"))?;
         let pairs = array(at(r, 1)?)?
             .as_chunks::<2>()
             .0
@@ -252,12 +259,15 @@ impl Client {
             .map(|p| [display(&p[0]), display(&p[1])])
             .collect::<Vec<_>>();
         let body = serde_json::to_string_pretty(&pairs)?;
-        ensure!(body.len() <= 512 * 1024, "消息超过 512 KiB，无法在此预览");
+        ensure!(
+            body.len() <= 512 * 1024,
+            tr("消息超过 512 KiB，无法在此预览")
+        );
         Ok(body)
     }
     pub async fn settle(&mut self, change: &StreamChange) -> Result<usize> {
         change.validate()?;
-        ensure!(change.db == self.p.db, "数据库已切换，请刷新");
+        ensure!(change.db == self.p.db, tr("数据库已切换，请刷新"));
         let mut conn = self.conn(&change.key).await?;
         let mut op = cmd("EVAL");
         op.arg(SETTLE).arg(1).arg(&change.key).arg(&change.group);
@@ -277,10 +287,10 @@ impl Client {
         let n: i64 = op
             .query_async(&mut conn)
             .await
-            .context("操作未获确认，请刷新核对，执行需要 EVAL 权限")?;
+            .context(tr("操作未获确认，请刷新核对，执行需要 EVAL 权限"))?;
         match n {
-            -1 => bail!("消息已处理或归属已变化，整批未执行，请刷新"),
-            -2 => bail!("有消息尚未达到最小空闲时间，整批未执行"),
+            -1 => bail!(tr("消息已处理或归属已变化，整批未执行，请刷新")),
+            -2 => bail!(tr("有消息尚未达到最小空闲时间，整批未执行")),
             _ => Ok(usize::try_from(n)?),
         }
     }

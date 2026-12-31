@@ -1,20 +1,22 @@
 use super::navigation::display_key;
 use super::*;
 use crate::key_ops::{MenuAction, TimeMode};
+use desk_core::i18n::tr;
+use desk_core::tf;
 
 impl Page {
     pub(crate) fn title(&self, cx: &App) -> String {
         if let Some(draft) = &self.new_key {
             let name = draft.name(cx);
             return if name.is_empty() {
-                format!("新建 Key {}", self.id)
+                tf!("新建 Key {}", "New key {}", self.id)
             } else {
                 preview(&name, 180)
             };
         }
         match self.key.as_deref() {
-            None => "未命名".into(),
-            Some([]) => "(空 Key)".into(),
+            None => tr("未命名").into(),
+            Some([]) => tr("(空 Key)").into(),
             Some(bytes) => display_key(bytes),
         }
     }
@@ -120,7 +122,7 @@ impl Desk {
                 r.child(tool(
                     "tab-left",
                     "chevron-left",
-                    "上一个标签",
+                    tr("上一个标签"),
                     MUTED,
                     cx,
                     |s, w, c| s.cycle(true, w, c),
@@ -128,7 +130,7 @@ impl Desk {
                 .child(tool(
                     "tab-right",
                     "chevron-right",
-                    "下一个标签",
+                    tr("下一个标签"),
                     MUTED,
                     cx,
                     |s, w, c| s.cycle(false, w, c),
@@ -137,7 +139,7 @@ impl Desk {
             .child(tool(
                 "new-tab",
                 "plus",
-                "新建 Key 标签页",
+                tr("新建 Key 标签页"),
                 MUTED,
                 cx,
                 |s, w, c| s.intent(Intent::New(String::new()), w, c),
@@ -165,7 +167,7 @@ impl Desk {
         .child(glyph("timer", 13., color))
         .child(muted(format!("TTL  {}", time.label())).text_color(palette::rgb(color)))
         .child(glyph("chevron-down", 11., color))
-        .tooltip(|w, c| Tooltip::new("管理过期时间").build(w, c))
+        .tooltip(|w, c| Tooltip::new(tr("管理过期时间")).build(w, c))
     }
     pub(super) fn menu_view(&self, menu: &Popup, window: &Window, cx: &mut Cx) -> Div {
         use MenuAction::*;
@@ -175,15 +177,15 @@ impl Desk {
             Item::Key(menu.target.clone())
         };
         let star = if self.shelf.library.favorites.contains(&favorite) {
-            (Favorite(menu.folder), "star-off", "取消收藏")
+            (Favorite(menu.folder), "star-off", tr("取消收藏"))
         } else {
             (
                 Favorite(menu.folder),
                 "star",
                 if menu.folder {
-                    "收藏目录"
+                    tr("收藏目录")
                 } else {
-                    "收藏 Key"
+                    tr("收藏 Key")
                 },
             )
         };
@@ -195,40 +197,40 @@ impl Desk {
                         Decode(mode),
                         "scan-eye",
                         if mode == inspect::Mode::Auto {
-                            "自动识别"
+                            tr("自动识别")
                         } else {
-                            name
+                            tr(name)
                         },
                     ));
                 }
             }
-            values.push((Pin, "pin", "固定当前值为基准"));
+            values.push((Pin, "pin", tr("固定当前值为基准")));
             if self.pinned.is_some() {
-                values.push((Unpin, "x", "取消固定"));
+                values.push((Unpin, "x", tr("取消固定")));
             }
-            values.push((Compare, "git-compare", "对比数据…"));
+            values.push((Compare, "git-compare", tr("对比数据…")));
             &values
         } else if menu.folder {
             &[
-                (NewHere, "folder-plus", "在此新建 Key"),
+                (NewHere, "folder-plus", tr("在此新建 Key")),
                 star,
-                (CopyName, "copy", "复制目录前缀"),
-                (Filter, "folder-search", "只看此目录"),
-                (SelectFolder, "list-checks", "选中已加载的 Key"),
-                (Transfer(true), "copy-plus", "跨实例复制已加载项…"),
-                (Expand, "chevrons-up-down", "展开所有子目录"),
-                (Collapse, "chevrons-down-up", "折叠此目录"),
+                (CopyName, "copy", tr("复制目录前缀")),
+                (Filter, "folder-search", tr("只看此目录")),
+                (SelectFolder, "list-checks", tr("选中已加载的 Key")),
+                (Transfer(true), "copy-plus", tr("跨实例复制已加载项…")),
+                (Expand, "chevrons-up-down", tr("展开所有子目录")),
+                (Collapse, "chevrons-down-up", tr("折叠此目录")),
             ]
         } else {
             &[
-                (Open, "panel-top-open", "打开标签页"),
+                (Open, "panel-top-open", tr("打开标签页")),
                 star,
-                (CopyName, "copy", "复制 Key 名称"),
-                (Rename, "pencil", "重命名"),
-                (Clone, "copy-plus", "复制 Key 到…"),
-                (Transfer(false), "database", "跨实例复制…"),
-                (Ttl, "timer", "管理 TTL"),
-                (Delete, "trash", "删除 Key"),
+                (CopyName, "copy", tr("复制 Key 名称")),
+                (Rename, "pencil", tr("重命名")),
+                (Clone, "copy-plus", tr("复制 Key 到…")),
+                (Transfer(false), "database", tr("跨实例复制…")),
+                (Ttl, "timer", tr("管理 TTL")),
+                (Delete, "trash", tr("删除 Key")),
             ]
         };
         let size = window.viewport_size();
@@ -254,7 +256,7 @@ impl Desk {
             .on_mouse_down(MouseButton::Left, |_, _, c| c.stop_propagation())
             .child(
                 muted(if menu.editor {
-                    "只读预览".into()
+                    tr("只读预览").into()
                 } else {
                     display_key(&menu.target)
                 })
@@ -316,10 +318,10 @@ impl Desk {
         let mode = d.mode;
         let mut choices = segments();
         for (m, title) in [
-            (After, "重新计时"),
-            (Extend, "续期"),
-            (At, "指定时间"),
-            (Persist, "永久"),
+            (After, tr("重新计时")),
+            (Extend, tr("续期")),
+            (At, tr("指定时间")),
+            (Persist, tr("永久")),
         ] {
             choices = choices.child(
                 segment(title, title, m == mode, cx, move |s, w, c| {
@@ -358,13 +360,13 @@ impl Desk {
         let current = d
             .time
             .map(|clock| clock.label())
-            .unwrap_or_else(|| "读取中…".into());
+            .unwrap_or_else(|| tr("读取中…").into());
         let mut form = col()
             .gap_3()
             .child(
                 row()
                     .gap_2()
-                    .child(muted("当前剩余"))
+                    .child(muted(tr("当前剩余")))
                     .child(label(current).text_color(palette::rgb(BLUE))),
             )
             .child(choices);
@@ -372,10 +374,10 @@ impl Desk {
         if matches!(mode, After | Extend) {
             let mut presets = row().gap_2();
             for (title, seconds) in [
-                ("5 分钟", "300"),
-                ("1 小时", "3600"),
-                ("1 天", "86400"),
-                ("7 天", "604800"),
+                (tr("5 分钟"), "300"),
+                (tr("1 小时"), "3600"),
+                (tr("1 天"), "86400"),
+                (tr("7 天"), "604800"),
             ] {
                 presets = presets.child(
                     btn(title, title, value == seconds, cx, move |s, w, c| {
@@ -401,21 +403,25 @@ impl Desk {
                                 .font_family(MONO),
                         ),
                     )
-                    .child(muted(if mode == At { "本地时间" } else { "秒" })),
+                    .child(muted(if mode == At {
+                        tr("本地时间")
+                    } else {
+                        tr("秒")
+                    })),
             );
         }
         form.child(muted(match mode {
-            After => "从提交时开始倒计时，将替换原来的过期时间。",
-            Extend => "在服务器当前剩余时间上增加时长。永久 Key 无需续期。",
-            At => "使用本机时区，格式为 YYYY-MM-DD HH:mm:ss。",
-            Persist => "移除过期时间，保留现有内容。",
+            After => tr("从提交时开始倒计时，将替换原来的过期时间。"),
+            Extend => tr("在服务器当前剩余时间上增加时长。永久 Key 无需续期。"),
+            At => tr("使用本机时区，格式为 YYYY-MM-DD HH:mm:ss。"),
+            Persist => tr("移除过期时间，保留现有内容。"),
         }))
     }
     pub(super) fn key_dialog_view(&self, d: &KeyDialog, cx: &mut Cx) -> Div {
         let (icon, title, submit) = match d.action {
-            MenuAction::Rename => ("pencil", "重命名 Key", "确认重命名"),
-            MenuAction::Clone => ("copy-plus", "复制 Key", "确认复制"),
-            _ => ("timer", "管理 TTL", "应用"),
+            MenuAction::Rename => ("pencil", tr("重命名 Key"), tr("确认重命名")),
+            MenuAction::Clone => ("copy-plus", tr("复制 Key"), tr("确认复制")),
+            _ => ("timer", tr("管理 TTL"), tr("应用")),
         };
         let pending = self.pending.is_some();
         let mut card = col()
@@ -453,12 +459,12 @@ impl Desk {
                 card = card.child(
                     row()
                         .gap_2()
-                        .child(label("目标 DB"))
+                        .child(label(tr("目标 DB")))
                         .child(div().w(px(84.)).child(Input::new(field).readonly(pending)))
                         .child(muted(if other {
-                            "同一实例 · 跨库复制"
+                            tr("同一实例 · 跨库复制")
                         } else {
-                            "当前库"
+                            tr("当前库")
                         }))
                         .child(spacer())
                         .when(
@@ -466,14 +472,20 @@ impl Desk {
                                 && std::str::from_utf8(&d.key)
                                     .is_ok_and(|v| !v.chars().any(char::is_control)),
                             |r| {
-                                r.child(btn("same-name", "沿用原名", false, cx, |s, w, c| {
-                                    if s.pending.is_none()
-                                        && let Some(d) = &s.dialog
-                                        && let Ok(name) = std::str::from_utf8(&d.key)
-                                    {
-                                        set(&d.input, name, w, c);
-                                    }
-                                }))
+                                r.child(btn(
+                                    "same-name",
+                                    tr("沿用原名"),
+                                    false,
+                                    cx,
+                                    |s, w, c| {
+                                        if s.pending.is_none()
+                                            && let Some(d) = &s.dialog
+                                            && let Ok(name) = std::str::from_utf8(&d.key)
+                                        {
+                                            set(&d.input, name, w, c);
+                                        }
+                                    },
+                                ))
                             },
                         ),
                 );
@@ -481,12 +493,12 @@ impl Desk {
             card = card.child(
                 col()
                     .gap_2()
-                    .child(label("目标 Key 名称"))
+                    .child(label(tr("目标 Key 名称")))
                     .child(Input::new(&d.input).font_family(MONO).readonly(pending))
                     .child(muted(if d.action == MenuAction::Clone {
-                        "复制服务器上的内容和 TTL，不包含本地草稿。同名时停止。"
+                        tr("复制服务器上的内容和 TTL，不包含本地草稿。同名时停止。")
                     } else {
-                        "保留 TTL 和打开的草稿。同名时停止。"
+                        tr("保留 TTL 和打开的草稿。同名时停止。")
                     })),
             );
         }
@@ -497,7 +509,7 @@ impl Desk {
             row()
                 .justify_end()
                 .gap_2()
-                .child(btn("key-cancel", "取消", false, cx, |s, w, c| {
+                .child(btn("key-cancel", tr("取消"), false, cx, |s, w, c| {
                     if s.pending.is_none() {
                         s.dialog = None;
                         w.focus(&s.focus, c);
@@ -505,7 +517,7 @@ impl Desk {
                 }))
                 .child(btn(
                     "key-submit",
-                    if pending { "提交中…" } else { submit },
+                    if pending { tr("提交中…") } else { submit },
                     true,
                     cx,
                     |s, _, c| s.submit_dialog(c),

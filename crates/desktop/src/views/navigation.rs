@@ -1,9 +1,11 @@
 use super::*;
 use crate::key_tree::Layout;
+use desk_core::i18n::tr;
+use desk_core::tf;
 
 pub(crate) fn display_key(value: &[u8]) -> String {
     if value.is_empty() {
-        return "(空 Key)".into();
+        return tr("(空 Key)").into();
     }
     match std::str::from_utf8(value) {
         Ok(text) if !text.chars().any(char::is_control) => preview(text, 180),
@@ -21,13 +23,36 @@ pub(crate) fn display_key(value: &[u8]) -> String {
     }
 }
 
+pub(super) fn language_switch(cx: &mut Cx) -> Stateful<Div> {
+    let en = desk_core::i18n::is_english();
+    clickable("switch-language", cx, Desk::switch_language)
+        .h(px(28.))
+        .min_w(px(34.))
+        .justify_center()
+        .px_1()
+        .rounded_md()
+        .text_size(px(12.))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(palette::rgb(MUTED))
+        .hover(|r| r.bg(palette::rgb(CTRL)).text_color(palette::rgb(FG)))
+        .child(if en { "中文" } else { "EN" })
+        .tooltip(move |w, c| {
+            Tooltip::new(if en {
+                "切换到简体中文"
+            } else {
+                "Switch to English"
+            })
+            .build(w, c)
+        })
+}
+
 impl Desk {
     pub(super) fn bar(&self, window: &Window, cx: &mut Cx) -> impl IntoElement {
         let compact = window.viewport_size().width
             < px(if self.active.as_ref().is_some_and(|p| p.production) {
-                1250.
+                1310.
             } else {
-                1150.
+                1210.
             });
         let mut bar = row().flex_1().h_full().pr_3().pl(px(10.));
         if self.active.is_none() || !compact {
@@ -40,9 +65,9 @@ impl Desk {
         }
         if self.tab != Tab::Home {
             let hint = if self.active.is_some() || self.connecting {
-                "返回首页，保持连接"
+                tr("返回首页，保持连接")
             } else {
-                "返回首页"
+                tr("返回首页")
             };
             bar = bar.child(
                 clickable("back-home", cx, |s, w, c| s.go_home(w, c))
@@ -53,20 +78,20 @@ impl Desk {
                     .text_color(palette::rgb(MUTED))
                     .hover(|r| r.bg(palette::rgb(CTRL)).text_color(palette::rgb(FG)))
                     .child(glyph("house", 15., MUTED))
-                    .child("首页")
+                    .child(tr("首页"))
                     .tooltip(move |w, c| Tooltip::new(hint).build(w, c)),
             );
         }
         if let Some(p) = &self.active {
             bar = bar.child(divider().mx_2());
             for (tab, title, icon) in [
-                (Tab::Data, "数据浏览", "database"),
-                (Tab::Console, "控制台", "square-terminal"),
-                (Tab::Messages, "消息", "messages-square"),
-                (Tab::Monitor, "监控", "activity"),
-                (Tab::Slow, "慢查询", "clock-3"),
-                (Tab::Operations, "运维分析", "chart-pie"),
-                (Tab::Journal, "操作记录", "rotate-ccw-clock"),
+                (Tab::Data, tr("数据浏览"), "database"),
+                (Tab::Console, tr("控制台"), "square-terminal"),
+                (Tab::Messages, tr("消息"), "messages-square"),
+                (Tab::Monitor, tr("监控"), "activity"),
+                (Tab::Slow, tr("慢查询"), "clock-3"),
+                (Tab::Operations, tr("运维分析"), "chart-pie"),
+                (Tab::Journal, tr("操作记录"), "rotate-ccw-clock"),
             ] {
                 let on = tab == self.tab;
                 let color = if on { BLUE } else { 0xb3bbca };
@@ -90,7 +115,7 @@ impl Desk {
                         }
                     })
                     .h_full()
-                    .px(px(if compact { 6. } else { 9. }))
+                    .px(px(if compact { 4. } else { 8. }))
                     .gap(px(7.))
                     .text_color(palette::rgb(color))
                     .relative()
@@ -115,7 +140,12 @@ impl Desk {
                     }),
                 );
             }
-            let tip = format!("切换连接\n{} · {}", p.name, p.address);
+            let tip = tf!(
+                "切换连接\n{} · {}",
+                "Switch connection\n{} · {}",
+                p.name,
+                p.address
+            );
             bar = bar
                 .child(spacer())
                 .child(
@@ -164,9 +194,9 @@ impl Desk {
                             AMBER,
                         ))
                         .child(if self.locked {
-                            "生产只读"
+                            tr("生产只读")
                         } else {
-                            "重新锁定"
+                            tr("重新锁定")
                         }),
                     )
                 })
@@ -174,7 +204,7 @@ impl Desk {
                 .child(tool(
                     "disconnect",
                     "power",
-                    "断开连接",
+                    tr("断开连接"),
                     RED,
                     cx,
                     |s, w, c| s.intent(Intent::Disconnect, w, c),
@@ -193,17 +223,18 @@ impl Desk {
                         .text_color(palette::rgb(BLUE))
                         .hover(|r| r.bg(palette::rgb(CTRL)))
                         .child(glyph("book-open", 16., BLUE))
-                        .child("学习中心")
-                        .tooltip(|w, c| Tooltip::new("离线查阅命令与练习 · F1").build(w, c)),
+                        .child(tr("学习中心"))
+                        .tooltip(|w, c| Tooltip::new(tr("离线查阅命令与练习 · F1")).build(w, c)),
                 )
                 .child(divider().mx_1());
         }
+        bar = bar.child(language_switch(cx));
         let choice = self.theme;
         bar = bar.child(
             tool(
                 "theme",
                 choice.icon(),
-                "切换主题",
+                tr("切换主题"),
                 if self.theme_menu { BLUE } else { MUTED },
                 cx,
                 |s, w, c| {
@@ -227,10 +258,10 @@ impl Desk {
             .flex_shrink_0()
             .child(
                 segments()
-                    .child(segment("tree-mode", "目录", tree, cx, |s, _, _| {
+                    .child(segment("tree-mode", tr("目录"), tree, cx, |s, _, _| {
                         s.keys.set_layout(Layout::Tree)
                     }))
-                    .child(segment("flat-mode", "平铺", !tree, cx, |s, _, _| {
+                    .child(segment("flat-mode", tr("平铺"), !tree, cx, |s, _, _| {
                         s.keys.set_layout(Layout::Flat)
                     })),
             )
@@ -239,7 +270,7 @@ impl Desk {
                 r.child(tool(
                     "open-folders",
                     "unfold-vertical",
-                    "全部展开",
+                    tr("全部展开"),
                     MUTED,
                     cx,
                     |s, _, _| s.keys.expand(true),
@@ -247,7 +278,7 @@ impl Desk {
                 .child(tool(
                     "close-folders",
                     "fold-vertical",
-                    "全部折叠",
+                    tr("全部折叠"),
                     MUTED,
                     cx,
                     |s, _, _| s.keys.expand(false),
@@ -260,7 +291,7 @@ impl Desk {
                 } else {
                     "arrow-down-a-z"
                 },
-                "反转名称排序",
+                tr("反转名称排序"),
                 MUTED,
                 cx,
                 |s, _, _| s.keys.reverse(),
@@ -271,7 +302,7 @@ impl Desk {
         let entry = &self.keys.rows()[i];
         let indent = entry.depth.min(5) as f32 * 16.;
         let name = if !self.keys.key(entry).is_empty() && self.keys.label(entry).is_empty() {
-            "(空段)".into()
+            tr("(空段)").into()
         } else {
             display_key(self.keys.label(entry))
         };
@@ -354,7 +385,12 @@ impl Desk {
         if entry.count > 0 {
             let prefix = self.keys.prefix(entry).to_vec();
             let selected = active.is_some_and(|d| d.key.starts_with(&prefix));
-            let tip = format!("{}  ·  已加载 {} 个 Key", display_key(&prefix), entry.count);
+            let tip = tf!(
+                "{}  ·  已加载 {} 个 Key",
+                "{}  ·  {} keys loaded",
+                display_key(&prefix),
+                entry.count
+            );
             let open = entry.open;
             return line
                 .when(selected && !open, |r| r.bg(palette::rgb(SELECT)))
@@ -418,7 +454,7 @@ impl Desk {
             active.is_some_and(|d| d.key == key)
         };
         let tip = if key.is_empty() {
-            "(空 Key)".into()
+            tr("(空 Key)").into()
         } else {
             display_key(&key)
         };
@@ -507,9 +543,9 @@ impl Desk {
                     .px_2()
                     .h(px(26.))
                     .child(muted(if entries.is_empty() {
-                        "暂无搜索记录"
+                        tr("暂无搜索记录")
                     } else {
-                        "最近搜索"
+                        tr("最近搜索")
                     }))
                     .child(spacer())
                     .when(!entries.is_empty(), |r| {
@@ -519,13 +555,13 @@ impl Desk {
                                 s.persist_library();
                                 s.tools.show_searches = false;
                             })
-                            .child(muted("清空").text_color(palette::rgb(BLUE))),
+                            .child(muted(tr("清空")).text_color(palette::rgb(BLUE))),
                         )
                     }),
             )
             .child(list)
             .child(
-                muted("包含匹配 · = 精确 · * 通配")
+                muted(tr("包含匹配 · = 精确 · * 通配"))
                     .px_2()
                     .py_1()
                     .text_size(px(11.)),
@@ -543,7 +579,7 @@ impl Desk {
                     .px(px(14.))
                     .gap_1()
                     .flex_shrink_0()
-                    .child(label("键浏览器").flex_shrink_0())
+                    .child(label(tr("键浏览器")).flex_shrink_0())
                     .child(
                         muted(format!("{}", self.keys.len()))
                             .truncate()
@@ -555,9 +591,9 @@ impl Desk {
                         "quick-open",
                         "search",
                         if cfg!(target_os = "macos") {
-                            "快速打开 Key · ⌘P"
+                            tr("快速打开 Key · ⌘P")
                         } else {
-                            "快速打开 Key · Ctrl+P"
+                            tr("快速打开 Key · Ctrl+P")
                         },
                         MUTED,
                         cx,
@@ -566,7 +602,7 @@ impl Desk {
                     .child(tool(
                         "reload",
                         "refresh-cw",
-                        "刷新列表",
+                        tr("刷新列表"),
                         MUTED,
                         cx,
                         |s, w, c| {
@@ -581,7 +617,7 @@ impl Desk {
                         .px_2()
                         .h(px(27.))
                         .child(glyph("plus", 13., FG))
-                        .child("新建 Key"),
+                        .child(tr("新建 Key")),
                     ),
             )
             .child(self.shelf_tabs(cx));
@@ -602,7 +638,7 @@ impl Desk {
                                     tool(
                                         "search-history",
                                         "rotate-ccw-clock",
-                                        "最近搜索",
+                                        tr("最近搜索"),
                                         if self.tools.show_searches {
                                             BLUE
                                         } else {
@@ -619,7 +655,7 @@ impl Desk {
                                     tool(
                                         "find",
                                         "corner-down-left",
-                                        "回车搜索 · 默认包含匹配，= 精确匹配，支持 * 和 ?",
+                                        tr("回车搜索 · 默认包含匹配，= 精确匹配，支持 * 和 ?"),
                                         MUTED,
                                         cx,
                                         |s, w, c| {
@@ -637,7 +673,7 @@ impl Desk {
                     .has_pending_input(&self.pattern.read(cx).value()),
                 |r| {
                     let applied = match self.search.query.as_str() {
-                        "" | "*" => "全部 Key".to_owned(),
+                        "" | "*" => tr("全部 Key").to_owned(),
                         text => preview(text, 80),
                     };
                     r.child(
@@ -647,11 +683,15 @@ impl Desk {
                             .gap_2()
                             .flex_shrink_0()
                             .child(
-                                muted("待搜索")
+                                muted(tr("待搜索"))
                                     .text_color(palette::rgb(AMBER))
                                     .flex_shrink_0(),
                             )
-                            .child(muted(format!("当前 · {applied}")).truncate().flex_1())
+                            .child(
+                                muted(tf!("当前 · {applied}", "Current · {applied}"))
+                                    .truncate()
+                                    .flex_1(),
+                            )
                             .child(
                                 clickable("restore-key-search", cx, |s, w, c| {
                                     set(&s.pattern, s.search.query.clone(), w, c);
@@ -663,8 +703,8 @@ impl Desk {
                                 .hover(|r| r.bg(palette::rgb(HOVER)))
                                 .text_size(px(12.))
                                 .text_color(palette::rgb(BLUE))
-                                .child("还原")
-                                .tooltip(|w, c| Tooltip::new("还原上次搜索内容").build(w, c)),
+                                .child(tr("还原"))
+                                .tooltip(|w, c| Tooltip::new(tr("还原上次搜索内容")).build(w, c)),
                             ),
                     )
                 },
@@ -699,15 +739,15 @@ impl Desk {
                         .gap_3()
                         .child(glyph("search", 21., MUTED))
                         .child(muted(if self.reads.scan.is_some() {
-                            "正在查找…"
+                            tr("正在查找…")
                         } else if self.next.is_some() || !self.warning.is_empty() {
-                            "当前批次没有匹配项"
+                            tr("当前批次没有匹配项")
                         } else if matches!(self.search.query.as_str(), "" | "*")
                             && self.search.filter == Default::default()
                         {
-                            "当前数据库为空"
+                            tr("当前数据库为空")
                         } else {
-                            "没有符合条件的 Key"
+                            tr("没有符合条件的 Key")
                         })),
                 )
                 .child(spacer());
@@ -717,16 +757,20 @@ impl Desk {
                 btn(
                     "pause",
                     if self.search.literal().is_some() {
-                        "取消查找"
+                        tr("取消查找")
                     } else {
-                        "暂停扫描"
+                        tr("暂停扫描")
                     },
                     false,
                     cx,
                     |s, _, _| {
                         s.reads.scan = None;
                         s.worker.pause_scan();
-                        s.note(format!("已暂停 · 保留 {} 个 Key", s.keys.len()))
+                        s.note(tf!(
+                            "已暂停 · 保留 {} 个 Key",
+                            "Paused · {} keys kept",
+                            s.keys.len()
+                        ))
                     },
                 )
                 .m_3(),
@@ -734,7 +778,7 @@ impl Desk {
         } else if let Some(cursor) = &self.next {
             let page = cursor.clone();
             list = list.child(
-                btn("more", "继续扫描", false, cx, move |s, _, _| {
+                btn("more", tr("继续扫描"), false, cx, move |s, _, _| {
                     if s.next.is_some() && s.reads.scan.is_none() {
                         s.send(s.search.scan(page.clone()))
                     }
@@ -761,13 +805,13 @@ impl Desk {
         if let Some(p) = &self.active {
             bar = bar
                 .child(dot(GREEN))
-                .child("已连接")
+                .child(tr("已连接"))
                 .child(divider())
                 .child(mono(preview(&p.address, 38)).truncate())
                 .child(format!("DB {}", p.db))
                 .child(divider());
         } else if self.tab == Tab::Home {
-            bar = bar.child("连接管理").child(divider());
+            bar = bar.child(tr("连接管理")).child(divider());
         }
         let form_error = self.err && self.tab == Tab::Settings && !self.connecting;
         bar.child(
@@ -776,13 +820,13 @@ impl Desk {
                 .truncate()
                 .when(self.err && !form_error, |r| r.text_color(palette::rgb(RED)))
                 .child(if form_error {
-                    "连接设置".into()
+                    tr("连接设置").into()
                 } else {
                     preview(&self.status, 200)
                 }),
         )
         .when(self.busy > 0 || self.catalog_pending.is_some(), |r| {
-            r.child("处理中…")
+            r.child(tr("处理中…"))
         })
         .when_some(self.storage_error.as_ref(), |r, e| {
             r.child(
@@ -805,20 +849,20 @@ impl Desk {
             for (icon, value, title, page) in [
                 (
                     "activity",
-                    format!("{} 命令/秒", sample.ops),
-                    "实时监控",
+                    tf!("{} 命令/秒", "{} ops/s", sample.ops),
+                    tr("实时监控"),
                     None,
                 ),
                 (
                     "memory-stick",
                     super::operations_view::bytes(sample.memory),
-                    "内存分析",
+                    tr("内存分析"),
                     Some(operations::Page::Memory),
                 ),
                 (
                     "users",
                     sample.clients.to_string(),
-                    "客户端管理",
+                    tr("客户端管理"),
                     Some(operations::Page::Clients),
                 ),
             ] {

@@ -1,6 +1,8 @@
 //! A bounded, memory-only snapshot. Confirmation consumes the exact preview.
 //! The source is never modified and target RESTORE never uses REPLACE.
 use super::*;
+use desk_core::i18n::tr;
+use desk_core::tf;
 
 pub struct CopyItem {
     pub source: Vec<u8>,
@@ -27,11 +29,11 @@ impl CopyPlan {
         progress: &Progress,
         current: impl Fn() -> bool,
     ) -> Result<Report> {
-        ensure!(current(), "会话已变更，请重新预览");
+        ensure!(current(), tr("会话已变更，请重新预览"));
         self.destination
             .ping()
             .await
-            .context("目标连接中断，未执行复制")?;
+            .context(tr("目标连接中断，未执行复制"))?;
         let mut report = Report {
             uncertain: false,
             total: self.items.len(),
@@ -49,7 +51,7 @@ impl CopyPlan {
                     .expires_at_ms
                     .is_some_and(|end| now_ms().map_or(true, |t| t >= end))
                 {
-                    Outcome::Skipped("预览后已过期".into())
+                    Outcome::Skipped(tr("预览后已过期").into())
                 } else {
                     if !self.keep_ttl {
                         record.expires_at_ms = None;
@@ -59,12 +61,15 @@ impl CopyPlan {
                         Ok(other) => other,
                         Err(e) => {
                             report.uncertain = crate::uncertain(&e);
-                            Outcome::Failed(format!("已停止，请核对目标 Key · {e:#}"))
+                            Outcome::Failed(tf!(
+                                "已停止，请核对目标 Key · {e:#}",
+                                "Stopped. Check target key · {e:#}"
+                            ))
                         }
                     }
                 }
             } else {
-                bail!("复制预览缺少内容")
+                bail!(tr("复制预览缺少内容"))
             };
             let stop = matches!(outcome, Outcome::Failed(_));
             report.items.push((item.target, outcome));
@@ -90,26 +95,26 @@ impl Client {
     ) -> Result<CopyPlan> {
         ensure!(
             (1..=1000).contains(&keys.len()),
-            "一次复制 1 到 1000 个 Key，请分批处理"
+            tr("一次复制 1 到 1000 个 Key，请分批处理")
         );
-        ensure!(name.len() <= 4096, "目标名称或前缀过长");
+        ensure!(name.len() <= 4096, tr("目标名称或前缀过长"));
         let single = keys.len() == 1;
         let mut items = Vec::with_capacity(keys.len());
         let mut checked = HashSet::new();
         let mut unique = HashSet::new();
         let mut size = 0;
         for source in keys {
-            ensure!(!progress.cancelled(), "已取消预览，未写入目标库");
+            ensure!(!progress.cancelled(), tr("已取消预览，未写入目标库"));
             let target = if single && !name.is_empty() {
                 name.as_bytes().to_vec()
             } else {
                 [name.as_bytes(), &source].concat()
             };
-            ensure!(unique.insert(target.clone()), "目标 Key 重复");
+            ensure!(unique.insert(target.clone()), tr("目标 Key 重复"));
             let mut snapshot = self
                 .snapshot(&source)
                 .await
-                .context("无法读取源数据，请检查 DUMP 和事务权限")?;
+                .context(tr("无法读取源数据，请检查 DUMP 和事务权限"))?;
             let mut item = CopyItem {
                 source,
                 target,
@@ -127,9 +132,9 @@ impl Client {
                     .query_async::<bool>(&mut conn)
                     .await?
                 {
-                    item.skip = Some("目标已存在");
+                    item.skip = Some(tr("目标已存在"));
                 } else if !TYPES.contains(&record.kind.as_str()) {
-                    item.skip = Some("未支持的模块类型");
+                    item.skip = Some(tr("未支持的模块类型"));
                 } else {
                     let address = destination.address(&item.target)?;
                     let probe = if record.kind == "json" {
@@ -144,10 +149,13 @@ impl Client {
                                 .arg(verb)
                                 .query_async::<Value>(&mut conn)
                                 .await
-                                .context("无法校验目标命令，请检查 COMMAND INFO 权限")?;
+                                .context(tr("无法校验目标命令，请检查 COMMAND INFO 权限"))?;
                             ensure!(
                                 !matches!(at(&info, 0)?, Value::Nil),
-                                "目标节点不支持 {verb}，未写入"
+                                tf!(
+                                    "目标节点不支持 {verb}，未写入",
+                                    "Target does not support {verb}. Nothing written."
+                                )
                             );
                         }
                     }
@@ -155,14 +163,14 @@ impl Client {
                     item.snapshot = snapshot.take();
                 }
             } else {
-                item.skip = Some("源 Key 已不存在");
+                item.skip = Some(tr("源 Key 已不存在"));
             }
             size += item.source.len() + item.target.len();
-            ensure!(size <= LIMIT, "复制预览超过 64 MiB，请分批执行");
+            ensure!(size <= LIMIT, tr("复制预览超过 64 MiB，请分批执行"));
             items.push(item);
             progress.processed.store(items.len(), Ordering::Relaxed);
         }
-        ensure!(!progress.cancelled(), "已取消预览，未写入目标库");
+        ensure!(!progress.cancelled(), tr("已取消预览，未写入目标库"));
         Ok(CopyPlan {
             destination,
             items,

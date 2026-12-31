@@ -1,6 +1,8 @@
 use super::operations_view::{bytes, empty, frame, notice, table_header};
 use super::*;
 use crate::journal::Filter;
+use desk_core::i18n::tr;
+use desk_core::tf;
 use desk_redis_client::ImageInfo;
 use desk_storage::WriteState;
 
@@ -19,8 +21,8 @@ fn outcome(state: WriteState) -> Div {
 }
 fn deadline(ms: i64) -> String {
     match ms {
-        -2 => "不存在".into(),
-        -1 => "永久".into(),
+        -2 => tr("不存在").into(),
+        -1 => tr("永久").into(),
         _ => stamp(ms, "%Y-%m-%d %H:%M:%S%.3f"),
     }
 }
@@ -28,7 +30,7 @@ fn image_row(title: &str, info: Option<ImageInfo>) -> Div {
     let size = info
         .filter(|i| i.expires != -2)
         .map_or_else(|| "—".to_string(), |i| bytes(i.bytes as u64));
-    let ttl = info.map_or_else(|| "未收到回执".to_string(), |i| deadline(i.expires));
+    let ttl = info.map_or_else(|| tr("未收到回执").to_string(), |i| deadline(i.expires));
     row()
         .h(px(33.))
         .px_2()
@@ -40,9 +42,9 @@ fn image_row(title: &str, info: Option<ImageInfo>) -> Div {
 }
 fn comparison(title: &str, result: Option<bool>) -> Div {
     let (label, color) = match result {
-        Some(true) => ("一致", GREEN),
-        Some(false) => ("不同", RED),
-        None => ("未知", AMBER),
+        Some(true) => (tr("一致"), GREEN),
+        Some(false) => (tr("不同"), RED),
+        None => (tr("未知"), AMBER),
     };
     badge(format!("{title} {label}"), color).text_size(px(11.))
 }
@@ -55,25 +57,29 @@ impl Desk {
             row()
                 .flex_shrink_0()
                 .gap_2()
-                .child(heading("操作记录"))
+                .child(heading(tr("操作记录")))
                 .child(badge(
                     format!("DB {}", self.active.as_ref().map_or(0, |p| p.db)),
                     BLUE,
                 ))
-                .child(muted(format!("{} / {total} 条", j.visible.len())))
+                .child(muted(tf!(
+                    "{} / {total} 条",
+                    "{} / {total} entries",
+                    j.visible.len()
+                )))
                 .child(spacer())
                 .child(
                     muted(if data.is_some_and(|h| h.persistent) {
-                        "本机保留近 30 天 · 每库最多 200 条"
+                        tr("本机保留近 30 天 · 每库最多 200 条")
                     } else {
-                        "临时连接 · 记录仅在当前会话保留"
+                        tr("临时连接 · 记录仅在当前会话保留")
                     })
                     .truncate(),
                 )
                 .child(tool(
                     "journal-refresh",
                     "refresh-cw",
-                    "刷新操作记录",
+                    tr("刷新操作记录"),
                     MUTED,
                     c,
                     |s, _, _| s.load_history(),
@@ -81,7 +87,7 @@ impl Desk {
                 .child(tool(
                     "journal-clear",
                     "trash",
-                    "清空当前 DB 的操作记录和快照",
+                    tr("清空当前 DB 的操作记录和快照"),
                     MUTED,
                     c,
                     |s, w, c| {
@@ -96,10 +102,10 @@ impl Desk {
         );
         let mut filters = segments();
         for (index, title, f) in [
-            (0, "全部", Filter::All),
-            (1, "有快照", Filter::Recover),
-            (2, "结果未知", Filter::Unknown),
-            (3, "失败或部分完成", Filter::Issues),
+            (0, tr("全部"), Filter::All),
+            (1, tr("有快照"), Filter::Recover),
+            (2, tr("结果未知"), Filter::Unknown),
+            (3, tr("失败或部分完成"), Filter::Issues),
         ] {
             let on = f == j.filter;
             filters = filters.child(
@@ -136,7 +142,7 @@ impl Desk {
         );
         if data.is_some_and(|d| d.degraded) {
             body = body.child(notice(
-                "本机操作记录读写异常，部分摘要可能仅在当前会话可用".into(),
+                tr("本机操作记录读写异常，部分摘要可能仅在当前会话可用").into(),
             ));
         }
         if let Some(e) = &j.error {
@@ -147,15 +153,19 @@ impl Desk {
         }
         if j.visible.is_empty() {
             return body.child(frame().flex_1().child(if j.pending {
-                empty("refresh-cw", "正在读取记录", "")
+                empty("refresh-cw", tr("正在读取记录"), "")
             } else if total == 0 {
                 empty(
                     "rotate-ccw-clock",
-                    "还没有写入记录",
-                    "在当前 DB 编辑或删除 Key 后，可以在这里核对结果",
+                    tr("还没有写入记录"),
+                    tr("在当前 DB 编辑或删除 Key 后，可以在这里核对结果"),
                 )
             } else {
-                empty("search", "没有匹配的操作", "请更换筛选条件或搜索内容")
+                empty(
+                    "search",
+                    tr("没有匹配的操作"),
+                    tr("请更换筛选条件或搜索内容"),
+                )
             }));
         }
         let list = uniform_list(
@@ -222,10 +232,10 @@ impl Desk {
             .child(
                 table_header()
                     .gap_2()
-                    .child(muted("时间").w(px(78.)))
-                    .child(muted("操作").w(px(98.)))
-                    .child(muted("Key / 影响范围").flex_1())
-                    .child(muted("结果").w(px(76.))),
+                    .child(muted(tr("时间")).w(px(78.)))
+                    .child(muted(tr("操作")).w(px(98.)))
+                    .child(muted(tr("Key / 影响范围")).flex_1())
+                    .child(muted(tr("结果")).w(px(76.))),
             )
             .child(list);
         body.child(
@@ -238,9 +248,11 @@ impl Desk {
                 .child(self.record_panel(c)),
         )
         .child(
-            muted("快照仅在内存中保留，最长 30 分钟。核对只读取 Redis，不会重试写入。")
-                .text_size(px(11.))
-                .truncate(),
+            muted(tr(
+                "快照仅在内存中保留，最长 30 分钟。核对只读取 Redis，不会重试写入。",
+            ))
+            .text_size(px(11.))
+            .truncate(),
         )
     }
     fn record_panel(&self, c: &mut Cx) -> Div {
@@ -293,14 +305,14 @@ impl Desk {
                         .h(px(29.))
                         .px_2()
                         .gap_1()
-                        .child(muted("状态").w(px(56.)))
-                        .child(muted("快照大小").w(px(76.)))
-                        .child(muted("过期时间")),
+                        .child(muted(tr("状态")).w(px(56.)))
+                        .child(muted(tr("快照大小")).w(px(76.)))
+                        .child(muted(tr("过期时间"))),
                 )
-                .child(image_row("写入前", Some(before)))
-                .child(image_row("写入后", after));
+                .child(image_row(tr("写入前"), Some(before)))
+                .child(image_row(tr("写入后"), after));
             if let Some(v) = &j.check {
-                states = states.child(image_row("当前", Some(v.current)));
+                states = states.child(image_row(tr("当前"), Some(v.current)));
             }
             details = details.child(states);
             if let Some(v) = &j.check {
@@ -310,13 +322,13 @@ impl Desk {
                             .gap_2()
                             .child(comparison(
                                 if v.field_check {
-                                    "目标字段"
+                                    tr("目标字段")
                                 } else {
-                                    "内容"
+                                    tr("内容")
                                 },
                                 v.value_matches,
                             ))
-                            .child(comparison("过期时间", v.expiry_matches)),
+                            .child(comparison(tr("过期时间"), v.expiry_matches)),
                     )
                     .child(muted(v.explanation));
                 if let Some(items) = &v.previews {
@@ -336,15 +348,16 @@ impl Desk {
                         ))
                         .child(
                             muted(if j.show_text {
-                                "收起值预览"
+                                tr("收起值预览")
                             } else {
-                                "查看值预览"
+                                tr("查看值预览")
                             })
                             .text_color(palette::rgb(BLUE)),
                         ),
                     );
                     if j.show_text {
-                        for (label, text) in ["写入前", "预期值", "当前值"].iter().zip(items)
+                        for (label, text) in
+                            [tr("写入前"), tr("预期值"), tr("当前值")].iter().zip(items)
                         {
                             details = details.child(
                                 row()
@@ -357,14 +370,15 @@ impl Desk {
                 }
             } else {
                 details = details.child(muted(if !row_data.restorable {
-                    "可以只读核对当前状态。此记录不支持恢复。"
+                    tr("可以只读核对当前状态。此记录不支持恢复。")
                 } else {
-                    "核对内容和过期时间。若有后续改动，将禁止恢复。"
+                    tr("核对内容和过期时间。若有后续改动，将禁止恢复。")
                 }));
             }
             details = details.child(row().gap_1().child(glyph("clock-3", 13., MUTED)).child(
-                muted(format!(
+                muted(tf!(
                     "快照剩余约 {} 分钟",
+                    "About {} min left",
                     j.remaining(row_data).div_ceil(60)
                 )),
             ));
@@ -372,9 +386,9 @@ impl Desk {
             let note = if !row_data.reason.is_empty() {
                 row_data.reason.as_str()
             } else if row_data.available {
-                "快照已超时"
+                tr("快照已超时")
             } else {
-                "此操作仅保留摘要，无法自动核对或恢复"
+                tr("此操作仅保留摘要，无法自动核对或恢复")
             };
             details = details.child(
                 col()
@@ -382,7 +396,7 @@ impl Desk {
                     .bg(palette::rgb(CODE))
                     .p_3()
                     .gap_2()
-                    .child(label("仅操作摘要"))
+                    .child(label(tr("仅操作摘要")))
                     .child(muted(note)),
             );
         }
@@ -399,11 +413,11 @@ impl Desk {
                     .child(btn(
                         "verify-write",
                         if j.pending {
-                            "处理中…"
+                            tr("处理中…")
                         } else if j.check.is_some() {
-                            "重新核对"
+                            tr("重新核对")
                         } else {
-                            "核对写入结果"
+                            tr("核对写入结果")
                         },
                         !ready,
                         c,
@@ -415,9 +429,9 @@ impl Desk {
                             btn(
                                 "restore-record",
                                 if self.locked {
-                                    "请先解锁"
+                                    tr("请先解锁")
                                 } else {
-                                    "恢复到操作前"
+                                    tr("恢复到操作前")
                                 },
                                 true,
                                 c,
@@ -437,11 +451,11 @@ impl Desk {
         let r = &self.journal.row(*id)?.receipt;
         let v = self.journal.check.as_ref()?;
         let action = if v.before.expires == -2 {
-            "撤销新建将删除当前 Key。"
+            tr("撤销新建将删除当前 Key。")
         } else if v.current.expires == -2 {
-            "将重新创建该 Key，并保留原过期时间。"
+            tr("将重新创建该 Key，并保留原过期时间。")
         } else {
-            "将用操作前的完整快照替换当前 Key。"
+            tr("将用操作前的完整快照替换当前 Key。")
         };
         Some(
             col()
@@ -455,8 +469,8 @@ impl Desk {
                     r.operation
                 )))
                 .child(mono(display_key(&v.key)).truncate())
-                .child(image_row("当前", Some(v.current)))
-                .child(image_row("恢复后", Some(v.before)))
+                .child(image_row(tr("当前"), Some(v.current)))
+                .child(image_row(tr("恢复后"), Some(v.before)))
                 .child(muted(action).text_color(palette::rgb(AMBER))),
         )
     }

@@ -35,13 +35,7 @@ install -m755 "$binary" "$app/Contents/MacOS/RD"
 codesign --force --sign - "$app"
 codesign --verify --deep --strict "$app"
 if [[ ${2:-} == dmg ]]; then
-  mkdir "$work/volume"
-  ditto "$app" "$work/volume/RD.app"
-  ln -s /Applications "$work/volume/Applications"
-  # Leave room for disk metadata and build the new image before replacing the last one.
-  size_mb=$(( $(du -sk "$work/volume" | cut -f1) / 1024 + 64 ))
-  hdiutil create -fs HFS+ -size "${size_mb}m" -volname "RD" -srcfolder "$work/volume" -format ULMO "$work/RD.dmg"
-  hdiutil verify "$work/RD.dmg"
+  bash packaging/macos/image.sh "$app" "$work/RD.dmg"
   mv -f "$work/RD.dmg" "dist/RD-$arch.dmg"
 fi
 if [[ "$arch" == "$(uname -m)" ]]; then

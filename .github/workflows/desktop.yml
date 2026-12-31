@@ -1,6 +1,11 @@
 name: Desktop checks and packages
 on:
   workflow_dispatch:
+    inputs:
+      sign_macos:
+        description: Sign and notarize macOS builds on main without publishing
+        type: boolean
+        default: false
   pull_request:
   push:
     tags: ['v*.*.*']
@@ -11,6 +16,7 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       build: ${{ steps.check.outputs.build }}
+      sign: ${{ steps.check.outputs.sign }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -20,6 +26,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "${{ inputs.sign_macos }}" == true && "$GITHUB_REF" != refs/heads/main ]]; then
+            echo 'Signed previews require main' >&2
+            exit 1
+          fi
           if [[ "$GITHUB_EVENT_NAME" == push ]]; then
             python3 packaging/release.py check --tag "$TAG"
             # A manually published release can itself create the tag.
@@ -27,6 +37,9 @@ jobs:
               echo "Release already exists, leaving it untouched."
               exit 0
             fi
+          fi
+          if [[ "$GITHUB_EVENT_NAME" == push || ( "$GITHUB_EVENT_NAME" == workflow_dispatch && "${{ inputs.sign_macos }}" == true ) ]]; then
+            echo "sign=true" >> "$GITHUB_OUTPUT"
           fi
           echo "build=true" >> "$GITHUB_OUTPUT"
   desktop:
@@ -90,17 +103,71 @@ jobs:
           packaging/linux/verify.sh
       - if: runner.os == 'Windows'
         run: ./packaging/windows/package.ps1 -VerifyInstall -Offline
+      - if: runner.os == 'macOS' && needs.preflight.outputs.sign == 'true'
+        run: ditto -c -k --keepParent dist/RD.app app.zip
+      - uses: actions/upload-artifact@v6
+        if: runner.os == 'macOS' && needs.preflight.outputs.sign == 'true'
+        with:
+          name: input-${{ matrix.target }}
+          path: app.zip
+          retention-days: 1
+          if-no-files-found: error
       - name: Stage release assets
+        if: runner.os != 'macOS' || needs.preflight.outputs.sign != 'true'
         shell: bash
         run: python packaging/release.py "${{ matrix.target }}" --output staged
       - uses: actions/upload-artifact@v6
+        if: runner.os != 'macOS' || needs.preflight.outputs.sign != 'true'
         with:
           name: RD-${{ matrix.target }}
           path: staged/*
           if-no-files-found: error
+  sign-macos:
+    needs: [preflight, desktop]
+    if: needs.preflight.outputs.sign == 'true'
+    environment: macos-signing
+    runs-on: macos-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [arm64, x86_64]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: input-macos-${{ matrix.arch }}
+      - run: ditto -x -k app.zip dist
+      - name: Developer ID signing and notarization
+        env:
+          MAC_CERT_P12_BASE64: ${{ secrets.MAC_CERT_P12_BASE64 }}
+          MAC_CERT_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
+          ASC_KEY_BASE64: ${{ secrets.ASC_KEY_BASE64 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: bash packaging/macos/sign.sh "${{ matrix.arch }}"
+      - name: Verify signed image and stage package
+        run: |
+          arch="${{ matrix.arch }}"
+          image="dist/RD-$arch.dmg"
+          hdiutil verify "$image"
+          mount=$(mktemp -d)
+          hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$mount" "$image"
+          trap 'hdiutil detach "$mount"' EXIT
+          diff -qr dist/RD.app "$mount/RD.app"
+          codesign --verify --strict --deep "$mount/RD.app"
+          spctl --assess --type execute --verbose=4 "$mount/RD.app"
+          python3 packaging/release.py "macos-$arch" --output staged
+      - uses: actions/upload-artifact@v6
+        with:
+          name: RD-macos-${{ matrix.arch }}
+          path: staged/*.dmg
+          if-no-files-found: error
   publish:
     if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: desktop
+    needs: [desktop, sign-macos]
     runs-on: ubuntu-24.04
     permissions:
       contents: write

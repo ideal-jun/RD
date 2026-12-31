@@ -22,3 +22,7 @@
 __pycache__/
 
 /PLAN.md
+
+*.p8
+*.cer
+*.certSigningRequest

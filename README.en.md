@@ -14,22 +14,22 @@
 
 Browse keys, edit data, debug messages, and monitor Redis in one window. Each connection and database keeps its own tabs, filters, and drafts. You can also practice commands offline without a Redis server.
 
-RD defaults to Simplified Chinese. Open the gear menu at the top right. In builds from the latest source, the workspace gear is at the bottom left. Under **Language** (界面语言), select **English** or **简体中文**. RD remembers your choice.
+RD defaults to Simplified Chinese. Open the gear menu at the top right of Home or the bottom left of the workspace. Under **Language** (界面语言), select **English** or **简体中文**. RD remembers your choice.
 
-**Builds from the latest source support Redis 5.0 and later.** Click a node’s version in Monitor to inspect command availability. Redis 5 string updates and pre-6.2 copies require scripting. Recovery snapshots require Redis 7.0 or later. Editing expiring hash fields requires Redis 8.0 or later to retain their TTL.
+**RD supports Redis 5.0 and later.** Click a node’s version in Monitor to inspect command availability. Redis 5 string updates and pre-6.2 copies require scripting. Recovery snapshots require Redis 7.0 or later. Editing expiring hash fields requires Redis 8.0 or later to retain their TTL.
 
 ![RD workspace with a directory tree on the left and an editable Redis hash on the right](docs/screenshots/editor.jpg)
 
-## Download v1.1.0
+## Download v1.2.0
 
 | Platform | Architecture | Download | Getting started |
 | --- | --- | --- | --- |
-| macOS | Apple Silicon | [DMG](https://github.com/ideal-jun/RD/releases/download/v1.1.0/RD-v1.1.0-macos-arm64.dmg) | Drag RD into Applications. |
-| macOS | Intel | [DMG](https://github.com/ideal-jun/RD/releases/download/v1.1.0/RD-v1.1.0-macos-x86_64.dmg) | Drag RD into Applications. |
-| Windows | x64 | [Installer](https://github.com/ideal-jun/RD/releases/download/v1.1.0/RD-v1.1.0-windows-x86_64-setup.exe) · [Portable ZIP](https://github.com/ideal-jun/RD/releases/download/v1.1.0/RD-v1.1.0-windows-x86_64.zip) | Run the installer or extract the ZIP and open `RD.exe`. |
-| Linux | x64 | [DEB](https://github.com/ideal-jun/RD/releases/download/v1.1.0/RD-v1.1.0-linux-x86_64.deb) | Run `sudo apt install ./RD-v1.1.0-linux-x86_64.deb` from your download directory. |
+| macOS | Apple Silicon | [DMG](https://github.com/ideal-jun/RD/releases/download/v1.2.0/RD-v1.2.0-macos-arm64.dmg) | Drag RD into Applications. |
+| macOS | Intel | [DMG](https://github.com/ideal-jun/RD/releases/download/v1.2.0/RD-v1.2.0-macos-x86_64.dmg) | Drag RD into Applications. |
+| Windows | x64 | [Installer](https://github.com/ideal-jun/RD/releases/download/v1.2.0/RD-v1.2.0-windows-x86_64-setup.exe) · [Portable ZIP](https://github.com/ideal-jun/RD/releases/download/v1.2.0/RD-v1.2.0-windows-x86_64.zip) | Run the installer or extract the ZIP and open `RD.exe`. |
+| Linux | x64 | [DEB](https://github.com/ideal-jun/RD/releases/download/v1.2.0/RD-v1.2.0-linux-x86_64.deb) | Run `sudo apt install ./RD-v1.2.0-linux-x86_64.deb` from your download directory. |
 
-[Release notes](https://github.com/ideal-jun/RD/releases/tag/v1.1.0) · [SHA-256 checksums](https://github.com/ideal-jun/RD/releases/download/v1.1.0/SHA256SUMS) · [v1.0.0 platform test report (中文)](docs/release-v1.md)
+[Release notes](https://github.com/ideal-jun/RD/releases/tag/v1.2.0) · [SHA-256 checksums](https://github.com/ideal-jun/RD/releases/download/v1.2.0/SHA256SUMS) · [v1.0.0 platform test report (中文)](docs/release-v1.md)
 
 The macOS builds use ad hoc signatures and have not been notarized by Apple. The Windows builds are unsigned. Your operating system may warn that it cannot verify the publisher. The Linux package was tested on Ubuntu 24.04.
 

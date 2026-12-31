@@ -1335,6 +1335,7 @@ pub(super) static TEXT: &[(&str, &str)] = &[
     ("执行", "Run"),
     ("命令控制台", "Console"),
     ("单条命令", "Command"),
+    ("终端", "Terminal"),
     ("多行脚本", "Script"),
     ("F1 查看当前命令用法", "F1 Command help"),
     ("显示或隐藏会话记录", "Toggle history"),

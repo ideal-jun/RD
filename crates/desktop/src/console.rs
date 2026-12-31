@@ -2,6 +2,7 @@ use super::*;
 use desk_core::i18n::tr;
 use desk_core::tf;
 use desk_session::{CommandRecord, ConsoleReport, Script};
+use gpui_kit::base::TextSelectionHandle;
 
 #[derive(Default)]
 pub struct Recall {
@@ -46,7 +47,53 @@ impl Recall {
         })
     }
 }
+
+pub struct TerminalLine {
+    pub id: usize,
+    pub prompt: Option<String>,
+    pub text: String,
+    pub error: bool,
+}
+
+#[derive(Default)]
+pub struct Transcript {
+    pub lines: VecDeque<TerminalLine>,
+    bytes: usize,
+    next: usize,
+}
+impl Transcript {
+    fn append(&mut self, mut prompt: Option<String>, text: &str, error: bool) {
+        // A single large bulk reply must not become one huge GPUI text layout.
+        for mut line in text.split('\n') {
+            loop {
+                let (part, rest) = line.split_at(line.floor_char_boundary(4096));
+                self.next += 1;
+                self.bytes += part.len();
+                self.lines.push_back(TerminalLine {
+                    id: self.next,
+                    prompt: prompt.take(),
+                    text: part.to_owned(),
+                    error,
+                });
+                while self.lines.len() > 4096 || self.bytes > 2 * 1024 * 1024 {
+                    if let Some(first) = self.lines.pop_front() {
+                        self.bytes -= first.text.len();
+                    }
+                }
+                if rest.is_empty() {
+                    break;
+                }
+                line = rest;
+            }
+        }
+    }
+}
 pub struct Console {
+    pub transcript: Transcript,
+    pub scroll: ListState,
+    pub selection: TextSelectionHandle,
+    pub interactive: bool,
+    pub last: Option<ConsoleReport>,
     pub multi: bool,
     pub running: Option<std::sync::Arc<desk_session::ScriptProgress>>,
     pub expanded: bool,
@@ -57,18 +104,91 @@ pub struct Console {
 }
 impl Console {
     pub fn new(w: &mut Window, cx: &mut Cx) -> Self {
+        let scroll = ListState::new(0, ListAlignment::Top, px(256.));
+        scroll.set_follow_mode(FollowMode::Tail);
         Self {
+            transcript: Transcript::default(),
+            scroll,
+            selection: TextSelectionHandle::new("", cx),
+            interactive: false,
+            last: None,
             multi: false,
             running: None,
-            expanded: true,
+            expanded: false,
             script: value_editor(w, cx),
             output: value_editor(w, cx),
             result: None,
             recall: Recall::default(),
         }
     }
+    pub fn clear_screen(&mut self) {
+        self.transcript.lines.clear();
+        self.transcript.bytes = 0;
+        self.last = None;
+        self.scroll.reset(0);
+    }
+    fn print(&mut self, prompt: Option<String>, text: &str, error: bool) {
+        let old = self.scroll.item_count();
+        let before = self.transcript.next;
+        self.transcript.append(prompt, text, error);
+        let n = self.transcript.lines.len();
+        if old + self.transcript.next - before == n {
+            self.scroll.splice(old..old, n - old);
+        } else {
+            self.scroll.reset(n);
+        }
+        self.scroll.scroll_to_end();
+    }
+    fn reply(&mut self, report: ConsoleReport) {
+        self.interactive = false;
+        if report.error {
+            self.print(None, &format!("(error) {}", report.text), true);
+        } else {
+            self.print(None, &report.text, false);
+        }
+        self.last = Some(report);
+    }
 }
 impl Desk {
+    pub fn cli_prompt(&self) -> String {
+        let Some(p) = &self.active else {
+            return ">".into();
+        };
+        let addr = p.address.split(',').next().unwrap_or("").trim();
+        let addr = addr.rsplit('@').next().unwrap_or("");
+        let addr = if p.mode == Mode::Sentinel {
+            &p.service
+        } else {
+            addr
+        };
+        let addr = views::preview(addr, 42);
+        if p.db == 0 {
+            format!("{addr}>")
+        } else {
+            format!("{addr}[{}]>", p.db)
+        }
+    }
+    pub fn cli_selected(&mut self, db: u32) {
+        self.console.interactive = false;
+        let prompt = self.cli_prompt();
+        self.console
+            .print(Some(prompt), &format!("SELECT {db}"), false);
+        self.console.reply(ConsoleReport {
+            text: "OK".into(),
+            ..Default::default()
+        });
+    }
+    pub fn submit_script(&mut self, plan: Script, confirmed: bool, w: &mut Window, cx: &mut Cx) {
+        let echo = plan.interactive_line();
+        self.console.interactive = echo.is_some();
+        if let Some(line) = echo {
+            let prompt = self.cli_prompt();
+            self.console.print(Some(prompt), line, false);
+            self.fill_command(String::new(), w, cx);
+        }
+        self.send(Req::Script(plan, confirmed));
+    }
+
     pub fn script_visible(&self) -> bool {
         self.tab == Tab::Console && self.console.multi
     }
@@ -86,6 +206,7 @@ impl Desk {
     }
     pub fn fill_command(&mut self, line: String, w: &mut Window, cx: &mut Cx) {
         self.completion = None;
+        self.console.scroll.scroll_to_end();
         self.console.multi = false;
         let end = line.len();
         self.cmd.update(cx, |field, c| {
@@ -97,13 +218,27 @@ impl Desk {
     pub fn console_key(&mut self, event: &KeyDownEvent, w: &mut Window, cx: &mut Cx) {
         let key = event.keystroke.key.as_str();
         if self.script_visible()
-            || !matches!(key, "up" | "down")
-            || event.keystroke.modifiers != Modifiers::default()
             || !self.cmd.read(cx).focus_handle(cx).is_focused(w)
             || self
                 .cmd
                 .update(cx, |field, c| field.marked_text_range(w, c).is_some())
         {
+            return;
+        }
+        let mods = event.keystroke.modifiers;
+        if mods.control && !mods.alt && !mods.platform && !mods.shift && matches!(key, "l" | "u") {
+            if key == "l" {
+                self.console.clear_screen();
+            } else {
+                self.console.recall.reset();
+                self.fill_command(String::new(), w, cx);
+            }
+            w.prevent_default();
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
+        if !matches!(key, "up" | "down") || mods != Modifiers::default() {
             return;
         }
         let Some(line) = self
@@ -138,6 +273,17 @@ impl Desk {
         } else {
             val(&self.cmd, cx)
         };
+        if !multi && (text.trim().is_empty() || text.trim().eq_ignore_ascii_case("clear")) {
+            if text.trim().is_empty() {
+                let prompt = self.cli_prompt();
+                self.console.print(Some(prompt), "", false);
+            } else {
+                self.console.clear_screen();
+            }
+            self.fill_command(String::new(), w, cx);
+            return;
+        }
+        self.console.interactive = !multi;
         let plan = match Script::parse(&text, multi) {
             Ok(plan) => plan,
             Err(e) => return self.console_error(format!("{e:#}")),
@@ -150,14 +296,20 @@ impl Desk {
         } else if self.locked && plan.risk() != Risk::Read {
             self.console_error(tr("只读会话禁止写入或执行未识别命令，未执行任何命令").into())
         } else if plan.risk() == Risk::Confirm {
+            self.console.interactive = false;
             self.confirm = Some(Confirm::Console(plan))
         } else {
-            self.send(Req::Script(plan, false));
+            self.submit_script(plan, false, w, cx);
         }
     }
     pub fn console_error(&mut self, error: String) {
         self.console.running = None;
-        self.console.result = Some(ConsoleReport::failed(error.clone()));
+        let report = ConsoleReport::failed(error.clone());
+        if self.console.interactive {
+            self.console.reply(report);
+        } else {
+            self.console.result = Some(report);
+        }
         self.fail(error);
     }
     pub fn finish_command(&mut self, mut report: ConsoleReport, w: &mut Window, cx: &mut Cx) {
@@ -188,6 +340,10 @@ impl Desk {
                 report.completed
             ));
         }
+        if self.console.interactive {
+            self.console.reply(report);
+            return;
+        }
         self.console.output.update(cx, |editor, c| {
             editor.set_value(report.text.clone(), w, c);
             editor.set_selected_range(0..0, c);
@@ -198,6 +354,34 @@ impl Desk {
 #[cfg(test)]
 mod tests {
     use super::{CommandRecord, Duration, Recall};
+    #[test]
+    fn terminal_scrollback_bounds_memory_and_splits_utf8_safely() {
+        let mut log = super::Transcript::default();
+        let large = "中".repeat(3000);
+        log.append(Some("test>".into()), &large, false);
+        assert_eq!(log.lines.len(), 3);
+        assert_eq!(log.lines[0].prompt.as_deref(), Some("test>"));
+        assert!(log.lines[1].prompt.is_none());
+        assert_eq!(
+            log.lines
+                .iter()
+                .map(|l| l.text.as_str())
+                .collect::<String>(),
+            large
+        );
+        for _ in 0..300 {
+            log.append(None, &large, false);
+        }
+        assert!(log.bytes <= 2 * 1024 * 1024);
+        log.append(None, &"OK\n".repeat(5000), false);
+        log.append(None, "(error) test", true);
+        assert_eq!(log.lines.len(), 4096);
+        assert!(log.lines.back().unwrap().error);
+        assert_eq!(
+            log.bytes,
+            log.lines.iter().map(|l| l.text.len()).sum::<usize>()
+        );
+    }
     #[test]
     fn recall_restores_unsent_draft_and_resets_on_change() {
         let mut r = Recall::default();

@@ -146,6 +146,13 @@ impl Script {
             multi,
         })
     }
+    /// Echo only commands allowed by the in-memory history policy.
+    pub fn interactive_line(&self) -> Option<&str> {
+        if self.multi {
+            return None;
+        }
+        Some(self.lines[0].recall.as_deref().unwrap_or("…"))
+    }
     // SELECT belongs to the persistent workspace, not a one-shot command socket.
     pub fn database_target(&self) -> Option<&str> {
         let args = &self.lines[0].args;
@@ -257,7 +264,11 @@ pub(super) async fn execute(
             break;
         }
         let now = Instant::now();
-        let result = a.client.console(&line.args).await;
+        let result = if script.multi {
+            a.client.console(&line.args).await
+        } else {
+            a.client.interactive(&line.args).await
+        };
         let elapsed = now.elapsed();
         if let Some(text) = line.recall {
             report.records.push(CommandRecord {
@@ -278,7 +289,14 @@ pub(super) async fn execute(
             Err(e) => {
                 report.error = true;
                 report.uncertain = desk_redis_client::uncertain(e);
-                ("", &*tf!("错误 · {e:#}", "Error · {e:#}"))
+                (
+                    "",
+                    &*if script.multi {
+                        tf!("错误 · {e:#}", "Error · {e:#}")
+                    } else {
+                        format!("{e:#}")
+                    },
+                )
             }
         };
         if script.multi {
@@ -377,11 +395,9 @@ mod tests {
             "unknown p",
             "ECHO pass",
         ] {
-            assert!(
-                Script::parse(input, false).unwrap().lines[0]
-                    .recall
-                    .is_none()
-            );
+            let script = Script::parse(input, false).unwrap();
+            assert!(script.lines[0].recall.is_none());
+            assert_eq!(script.interactive_line(), Some("…"));
         }
     }
 }

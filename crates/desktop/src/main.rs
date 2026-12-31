@@ -416,7 +416,7 @@ impl Workspace {
 impl DatabaseView {
     fn new(uid: u64, w: &mut Window, cx: &mut Cx) -> Self {
         let pattern = input("", tr("搜索 Key 或模式"), false, w, cx);
-        let cmd = input("", tr("输入命令，如 GET order:1042"), false, w, cx);
+        let cmd = input("", "", false, w, cx);
         cx.subscribe(&pattern, move |this, field, event: &InputEvent, cx| {
             if this.uid != uid || this.pattern != field {
                 return;
@@ -815,7 +815,9 @@ impl Desk {
                 self.busy += 1;
                 if console.is_some() {
                     self.console.running = console;
-                    self.console.result = None;
+                    if !self.console.interactive {
+                        self.console.result = None;
+                    }
                 }
             }
             Err(e) => {
@@ -912,6 +914,7 @@ impl Desk {
                     self.console_error(s.clone());
                 }
                 self.console.recall = Default::default();
+                self.console.clear_screen();
                 self.inspector = None;
                 self.pinned = None;
                 self.reads = Reads::default();
@@ -1521,7 +1524,7 @@ impl Desk {
             }
             Some(Confirm::DisconnectSession(uid)) => self.disconnect_from_home(uid, true, w, cx),
             Some(Confirm::Save(m)) => self.commit(m, true),
-            Some(Confirm::Console(line)) => self.send(Req::Script(line, true)),
+            Some(Confirm::Console(line)) => self.submit_script(line, true, w, cx),
             Some(Confirm::Discard(op)) => self.apply(*op, w, cx),
             None => {}
         }

@@ -2,6 +2,7 @@ use super::*;
 use crate::completion::Completion;
 use desk_core::i18n::tr;
 use desk_core::tf;
+use gpui_kit::base::SelectableText;
 use gpui_kit::component::input::{Enter, Escape, IndentInline, OutdentInline};
 
 pub(super) fn trend(values: Vec<u64>, color: u32, height: f32) -> impl IntoElement {
@@ -229,10 +230,12 @@ impl Desk {
             }))
             .child(
                 Input::new(&self.cmd)
-                    .prefix(glyph("terminal", 16., GREEN))
+                    .appearance(false)
+                    .px_0()
+                    .py_0()
+                    .h(px(23.))
                     .font_family(MONO)
-                    .text_size(px(13.))
-                    .cleanable(true),
+                    .text_size(px(14.)),
             )
     }
     fn recent_commands(&self, cx: &mut Cx) -> Div {
@@ -324,73 +327,145 @@ impl Desk {
                     .py_2(),
             )
     }
-    pub(super) fn dock_console(&self, cx: &mut Cx) -> Div {
+    fn cli_row(&self, index: usize) -> AnyElement {
         let state = &self.console;
-        let output = col()
-            .flex_1()
-            .overflow_hidden()
-            .bg(palette::rgb(CODE))
-            .py_1();
-        let hint =
-            tr("Tab 补全 · ↑ ↓ 回填历史 · Enter 执行 · SELECT 切换工作区 DB，其余命令使用独立连接");
-        let output = match &state.result {
-            Some(r) if r.total == 0 => output.child(
-                mono(preview(&r.text, 500))
-                    .text_color(palette::rgb(RED))
-                    .px_3()
-                    .truncate(),
-            ),
-            Some(_) => output.child(
-                Editor::new(&state.output)
-                    .appearance(false)
-                    .bordered(false)
-                    .readonly(true)
-                    .h(relative(1.))
-                    .text_size(px(12.))
-                    .line_height(px(19.)),
-            ),
-            None => output.child(
-                muted(if state.running.is_some() {
-                    tr("等待响应…")
-                } else {
-                    hint
-                })
-                .px_3()
-                .truncate(),
-            ),
+        let line = &state.transcript.lines[index];
+        let text = &line.text;
+        let color = if line.error {
+            RED
+        } else if line.prompt.is_some() {
+            BLUE
+        } else if matches!(text.as_str(), "OK" | "PONG") {
+            GREEN
+        } else if text.starts_with("(integer)") {
+            AMBER
+        } else if matches!(text.as_str(), "(nil)" | "(empty array)") {
+            MUTED
+        } else {
+            FG
         };
-        col()
-            .flex_1()
-            .child(output)
-            .when(self.completion.is_some(), |r| {
-                r.child(self.command_hints(cx))
+        row()
+            .w_full()
+            .items_start()
+            .min_h(px(22.))
+            .when_some(line.prompt.as_ref(), |r, prompt| {
+                r.pt_1().child(
+                    mono(prompt)
+                        .text_color(palette::rgb(GREEN))
+                        .mr(px(8.))
+                        .flex_shrink_0(),
+                )
             })
             .child(
-                row()
-                    .flex_shrink_0()
-                    .gap_2()
-                    .px_3()
-                    .py_1()
+                div()
+                    .min_w_0()
+                    .flex_1()
+                    .text_color(palette::rgb(color))
                     .child(
-                        mono(format!("DB {}", self.active.as_ref().map_or(0, |p| p.db)))
-                            .text_color(palette::rgb(GREEN)),
-                    )
-                    .child(self.console_input(cx))
-                    .when_some(library::query(&val(&self.cmd, cx)), |r, item| {
-                        r.child(self.favorite_button("star-query", item, cx))
-                    })
-                    .child(btn(
-                        "dock-run",
-                        if state.running.is_some() {
-                            tr("执行中…")
-                        } else {
-                            tr("执行")
-                        },
-                        false,
-                        cx,
-                        |s, w, c| s.execute(w, c),
-                    )),
+                        SelectableText::with_handle(
+                            ("console-line", line.id),
+                            state.selection.clone(),
+                            text.clone(),
+                        )
+                        .document_order(line.id as u64),
+                    ),
             )
+            .into_any_element()
+    }
+    pub(super) fn dock_console(&self, cx: &mut Cx) -> Div {
+        let state = &self.console;
+        let history = list(
+            state.scroll.clone(),
+            cx.processor(|s, i, _, _| s.cli_row(i)),
+        )
+        .with_sizing_behavior(ListSizingBehavior::Infer)
+        .w_full()
+        .min_h_0()
+        .flex_shrink(1.);
+        let prompt = row()
+            .w_full()
+            .flex_shrink_0()
+            .gap(px(8.))
+            .h(px(27.))
+            .mt_1()
+            .child(
+                mono(self.cli_prompt())
+                    .flex_shrink_0()
+                    .text_color(palette::rgb(GREEN)),
+            )
+            .child(self.console_input(cx))
+            .when_some(library::query(&val(&self.cmd, cx)), |r, item| {
+                r.child(self.favorite_button("star-query", item, cx))
+            })
+            .when(!val(&self.cmd, cx).is_empty(), |r| {
+                r.child(tool(
+                    "cli-run",
+                    "corner-down-left",
+                    tr("执行"),
+                    MUTED,
+                    cx,
+                    Desk::execute,
+                ))
+            });
+        let screen = col()
+            .id("cli-screen")
+            .flex_1()
+            .overflow_hidden()
+            .px(px(15.))
+            .py(px(9.))
+            .cursor_text()
+            .font_family(MONO)
+            .text_size(px(14.))
+            .line_height(px(22.))
+            .on_click(cx.listener(|s, _, w, c| {
+                if s.console.selection.snapshot(c).is_none() {
+                    s.cmd.update(c, |f, c| f.focus(w, c));
+                }
+            }))
+            .when(!state.transcript.lines.is_empty(), |r| r.child(history))
+            .child(prompt)
+            .when(self.completion.is_some(), |r| {
+                r.child(self.command_hints(cx))
+            });
+        let footer = row()
+            .flex_shrink_0()
+            .h(px(28.))
+            .px_3()
+            .gap_3()
+            .child(muted(tr("Tab 补全")).text_size(px(11.)))
+            .child(muted(tr("↑ ↓ 历史")).text_size(px(11.)))
+            .child(muted(tf!("Ctrl L 清屏", "Ctrl L Clear")).text_size(px(11.)))
+            .child(spacer())
+            .when(state.running.is_some(), |r| r.child(muted(tr("等待响应…"))))
+            .when_some(
+                state.last.as_ref().filter(|_| state.running.is_none()),
+                |r, res| {
+                    r.when(res.total > 0, |r| {
+                        r.child(muted(&res.node).truncate().text_size(px(11.)))
+                            .child(
+                                muted(format!("{:.2} ms", res.elapsed.as_secs_f64() * 1000.))
+                                    .text_size(px(11.)),
+                            )
+                    })
+                    .child(tool(
+                        "copy-last",
+                        "copy",
+                        tr("复制返回结果"),
+                        MUTED,
+                        cx,
+                        |s, _, c| {
+                            if let Some(res) = &s.console.last {
+                                c.write_to_clipboard(ClipboardItem::new_string(res.text.clone()));
+                            }
+                        },
+                    ))
+                },
+            );
+        col()
+            .flex_1()
+            .bg(palette::rgb(CODE))
+            .child(screen)
+            .child(footer)
     }
     fn console(&self, cx: &mut Cx) -> Div {
         let state = &self.console;
@@ -401,15 +476,10 @@ impl Desk {
         } else {
             "Ctrl+Enter"
         };
-        let desc = if multi {
-            tf!(
-                "{shortcut} 执行 · 每行一条独立命令，# 开头为注释。出错即停，已执行的命令不会回滚。",
-                "{shortcut} Run · One command per line. # starts a comment. Stops on error without rollback."
-            )
-        } else {
-            tr("Tab 补全 · ↑ ↓ 回填历史 · Enter 执行 · SELECT 切换工作区 DB，其余命令使用独立连接")
-                .to_string()
-        };
+        let desc = tf!(
+            "{shortcut} 执行 · 每行一条独立命令，# 开头为注释。出错即停，已执行的命令不会回滚。",
+            "{shortcut} Run · One command per line. # starts a comment. Stops on error without rollback."
+        );
         let run = if let Some(progress) = &state.running {
             let text = if progress.cancelled() {
                 tr("等待当前命令结束")
@@ -429,18 +499,14 @@ impl Desk {
         } else {
             btn("run", "", true, cx, |s, w, c| s.execute(w, c))
                 .child(glyph("play", 13., 0xffffff))
-                .child(if multi {
-                    tr("执行脚本")
-                } else {
-                    tr("执行")
-                })
+                .child(tr("执行脚本"))
         };
         let title = row()
             .gap_3()
             .child(heading(tr("命令控制台")))
             .child(
                 segments()
-                    .child(segment("one", tr("单条命令"), !multi, cx, |s, w, c| {
+                    .child(segment("one", tr("终端"), !multi, cx, |s, w, c| {
                         s.console_mode(false, w, c)
                     }))
                     .child(segment("many", tr("多行脚本"), multi, cx, |s, w, c| {
@@ -464,63 +530,70 @@ impl Desk {
                 cx,
                 |s, _, _| s.console.expanded = !s.console.expanded,
             ));
-        let mut body = col()
+        if !multi {
+            let title = title.child(tool(
+                "cli-clear",
+                "eraser",
+                tr("清屏"),
+                MUTED,
+                cx,
+                |s, w, c| {
+                    s.console.clear_screen();
+                    s.console_mode(false, w, c);
+                },
+            ));
+            return col().size_full().px_4().py_3().gap_3().child(title).child(
+                row()
+                    .flex_1()
+                    .min_h_0()
+                    .gap_3()
+                    .child(surface().flex_1().h_full().child(self.dock_console(cx)))
+                    .when(state.expanded, |r| r.child(self.recent_commands(cx))),
+            );
+        }
+        let body = col()
             .size_full()
             .px(px(24.))
             .py(px(20.))
             .gap_3()
             .child(title)
             .child(muted(desc));
-        if multi {
-            body = body
-                .child(
-                    surface()
-                        .capture_action(cx.listener(|s, action: &Enter, w, c| {
-                            if action.secondary {
-                                c.stop_propagation();
-                                w.prevent_default();
-                                if !s
-                                    .console
-                                    .script
-                                    .update(c, |e, c| e.marked_text_range(w, c).is_some())
-                                {
-                                    s.execute(w, c);
-                                    c.notify();
-                                }
+        let body = body
+            .child(
+                surface()
+                    .capture_action(cx.listener(|s, action: &Enter, w, c| {
+                        if action.secondary {
+                            c.stop_propagation();
+                            w.prevent_default();
+                            if !s
+                                .console
+                                .script
+                                .update(c, |e, c| e.marked_text_range(w, c).is_some())
+                            {
+                                s.execute(w, c);
+                                c.notify();
                             }
-                        }))
-                        .h(px(143.))
-                        .flex_shrink_0()
-                        .bg(palette::rgb(CODE))
-                        .py_2()
-                        .child(
-                            Editor::new(&state.script)
-                                .appearance(false)
-                                .bordered(false)
-                                .h(relative(1.))
-                                .line_height(px(22.)),
-                        ),
-                )
-                .child(
-                    row()
-                        .gap_2()
-                        .child(muted(tr("最多 100 条  ·  不支持跨行事务和切换 DB")))
-                        .child(spacer())
-                        .child(run),
-                );
-        } else {
-            body = body
-                .child(
-                    row()
-                        .gap_2()
-                        .child(self.console_input(cx))
-                        .when_some(library::query(&val(&self.cmd, cx)), |r, item| {
-                            r.child(self.favorite_button("star-query", item, cx))
-                        })
-                        .child(run),
-                )
-                .child(self.command_hints(cx));
-        }
+                        }
+                    }))
+                    .h(px(143.))
+                    .flex_shrink_0()
+                    .bg(palette::rgb(CODE))
+                    .py_2()
+                    .child(
+                        Editor::new(&state.script)
+                            .appearance(false)
+                            .bordered(false)
+                            .h(relative(1.))
+                            .line_height(px(22.)),
+                    ),
+            )
+            .child(
+                row()
+                    .gap_2()
+                    .child(muted(tr("最多 100 条  ·  不支持跨行事务和切换 DB")))
+                    .child(spacer())
+                    .child(run),
+            );
         let header = row()
             .px_3()
             .h(px(42.))

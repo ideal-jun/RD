@@ -182,12 +182,12 @@ impl Desk {
                 .child(tool(
                     "dock-clear",
                     "eraser",
-                    tr("清空结果"),
+                    tr("清屏"),
                     MUTED,
                     cx,
                     |s, w, c| {
-                        s.console.result = None;
-                        s.console.output = value_editor(w, c)
+                        s.console.clear_screen();
+                        s.console_mode(false, w, c);
                     },
                 ))
             })

@@ -99,7 +99,7 @@ impl Desk {
     pub fn select_from_console(&mut self, db: u32, w: &mut Window, c: &mut Cx) {
         if self.active.as_ref().is_some_and(|p| p.db == db) {
             set(&self.cmd, "", w, c);
-            self.console.result = None;
+            self.cli_selected(db);
             self.note(tf!("当前已是 DB {db}", "Already in DB {db}"));
             return;
         }
@@ -269,9 +269,7 @@ impl Desk {
             // Consume SELECT only in the source DB. The destination may already
             // have its own draft and last result.
             set(&self.cmd, "", w, c);
-            if self.console.result.as_ref().is_some_and(|r| r.error) {
-                self.console.result = None;
-            }
+            self.cli_selected(db);
         }
         let Some(active) = &mut self.active else {
             return;

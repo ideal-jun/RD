@@ -13,6 +13,7 @@ use std::{
 };
 use tokio::time::timeout;
 mod bulk;
+mod cli;
 mod data;
 mod databases;
 mod peers;
@@ -537,6 +538,12 @@ impl Client {
     }
     /// A console command cannot change the editor's DB or leave a transaction open.
     pub async fn console(&self, args: &[String]) -> Result<String> {
+        self.console_reply(args, false).await
+    }
+    pub async fn interactive(&self, args: &[String]) -> Result<String> {
+        self.console_reply(args, true).await
+    }
+    async fn console_reply(&self, args: &[String], interactive: bool) -> Result<String> {
         let verb = args.first().context(tr("请输入命令"))?;
         ensure!(
             !verb.eq_ignore_ascii_case("SELECT"),
@@ -575,7 +582,14 @@ impl Client {
             Err(e) => return Err(e.into()),
             Ok(v) => v,
         };
-        Ok(format!("{addr}\n{}", display(&v)))
+        Ok(format!(
+            "{addr}\n{}",
+            if interactive {
+                cli::render(&v)
+            } else {
+                display(&v)
+            }
+        ))
     }
     pub async fn metrics(&mut self) -> Vec<Metrics> {
         let cluster = self.p.mode == Mode::Cluster;

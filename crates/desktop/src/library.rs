@@ -112,6 +112,7 @@ impl Desk {
                 for view in std::iter::once(&mut ws.database).chain(ws.other_dbs.values_mut()) {
                     view.shelf.library = Library::default();
                     view.console.recall = Default::default();
+                    view.console.clear_screen();
                 }
             }
         }
@@ -205,6 +206,7 @@ impl Desk {
         self.shelf.library.recent.clear();
         self.shelf.library.searches.clear();
         self.console.recall = Default::default();
+        self.console.clear_screen();
         self.persist_library();
         self.note(tr("已清空当前 DB 的历史记录"));
     }

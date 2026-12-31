@@ -49,11 +49,11 @@ impl Presentation {
         self.source.clone_from(&self.pretty);
         self
     }
-    pub fn value(&self, edited: &str) -> String {
+    pub fn value<'a>(&'a self, edited: &'a str) -> &'a str {
         if edited == self.pretty {
-            self.source.clone()
+            &self.source
         } else {
-            edited.into()
+            edited
         }
     }
 }

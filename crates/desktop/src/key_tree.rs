@@ -144,6 +144,48 @@ impl Browser {
         self.descending = !self.descending;
         self.rebuild();
     }
+    /// Reveal only the ancestors of a loaded key, preserving subtree overrides.
+    /// Bound the total cost of storing prefix overrides for pathological keys.
+    pub fn reveal(&mut self, key: &[u8]) -> Result<usize, &'static str> {
+        use desk_core::i18n::tr;
+        let index = self
+            .keys
+            .binary_search_by(|k| k.as_slice().cmp(key))
+            .map_err(|_| tr("当前列表未加载此 Key，请检查筛选条件或加载更多"))?;
+        if self.layout == Layout::Flat {
+            return Ok(if self.descending {
+                self.keys.len() - 1 - index
+            } else {
+                index
+            });
+        }
+        let mut inherited = self.expand_all;
+        let mut changes = Vec::new();
+        let mut budget = 1024usize * 1024;
+        for (i, _) in key.iter().enumerate().filter(|(_, b)| **b == b':') {
+            let prefix = &key[..=i];
+            budget = budget
+                .checked_sub(prefix.len())
+                .ok_or_else(|| tr("路径过长，请使用平铺模式定位"))?;
+            inherited = self.subtrees.get(prefix).copied().unwrap_or(inherited);
+            if inherited == self.toggled.contains(prefix) {
+                changes.push(prefix);
+            }
+        }
+        if !changes.is_empty() {
+            for prefix in changes {
+                if !self.toggled.remove(prefix) {
+                    self.toggled.insert(prefix.to_vec());
+                }
+            }
+            self.rebuild();
+        }
+        self.rows
+            .iter()
+            .position(|r| r.index == index && r.count == 0)
+            .ok_or_else(|| tr("当前列表未加载此 Key，请检查筛选条件或加载更多"))
+    }
+
     pub fn toggle(&mut self, prefix: &[u8]) {
         if !self.toggled.remove(prefix) {
             self.toggled.insert(prefix.to_vec());
@@ -353,6 +395,29 @@ mod tests {
         b.remove(b"a:y");
         assert_eq!(rows(&b), [(0, "b:z".into(), 0)]);
     }
+    #[test]
+    fn reveal_preserves_siblings_and_works_after_reverse() {
+        let mut b = Browser::default();
+        add(&mut b, &["a", "a::1", "a:b:2", "z:3"]);
+        b.expand_under(b"a:", false);
+        b.toggle(b"z:");
+        b.reverse();
+        let i = b.reveal(b"a::1").unwrap();
+        assert_eq!(b.key(&b.rows()[i]), b"a::1");
+        assert_eq!(b.rows()[i].count, 0);
+        assert!(b.rows().iter().any(|r| r.open && b.prefix(r) == b"z:"));
+        assert!(
+            b.rows()
+                .iter()
+                .any(|r| r.count > 0 && !r.open && b.prefix(r) == b"a:b:")
+        );
+        let before = rows(&b);
+        assert!(b.reveal(b"missing:key").is_err());
+        assert_eq!(before, rows(&b));
+        b.set_layout(Layout::Flat);
+        assert_eq!(b.reveal(b"a").unwrap(), 3);
+    }
+
     #[test]
     fn small_results_start_collapsed_at_every_level() {
         let mut b = Browser::default();

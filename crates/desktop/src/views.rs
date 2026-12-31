@@ -4,6 +4,7 @@ use desk_core::tf;
 use gpui_kit::component::{TitleBar, tooltip::Tooltip};
 use std::sync::{Arc, LazyLock};
 mod connections;
+pub(crate) use connections::ConnectionList;
 mod data_tools;
 mod database_picker;
 mod inspector;
@@ -320,9 +321,9 @@ impl Desk {
         let mut pane = col()
             .size_full()
             .px(px(20.))
-            .pt(px(16.))
-            .pb(px(14.))
-            .gap(px(12.));
+            .pt(px(13.))
+            .pb(px(12.))
+            .gap(px(10.));
         if self.reads.document.is_some() && self.reads.observing.is_none() {
             return pane
                 .justify_center()
@@ -358,7 +359,42 @@ impl Desk {
                         .child(glyph("database-search", 28., BLUE)),
                 )
                 .child(heading(tr("选择要查看的 Key")))
-                .child(muted(tr("从列表中选择，或在搜索框中输入匹配模式。")));
+                .child(muted(tr("从列表中选择，或在搜索框中输入匹配模式。")))
+                .child(
+                    row()
+                        .gap_2()
+                        .mt_2()
+                        .child(
+                            btn(
+                                "empty-quick",
+                                tr("快速打开 Key"),
+                                false,
+                                cx,
+                                |s, w, c| s.open_quick(w, c),
+                            )
+                            .gap_2()
+                            .child(muted(
+                                if cfg!(target_os = "macos") {
+                                    "⌘P"
+                                } else {
+                                    "Ctrl P"
+                                },
+                            )),
+                        )
+                        .child(
+                            btn("empty-create", tr("新建 Key"), false, cx, |s, w, c| {
+                                s.intent(Intent::New(String::new()), w, c)
+                            })
+                            .gap_2()
+                            .child(muted(
+                                if cfg!(target_os = "macos") {
+                                    "⌘T"
+                                } else {
+                                    "Ctrl T"
+                                },
+                            )),
+                        ),
+                );
         };
         if let Some(d) = doc {
             let name = display_key(&d.key);
@@ -393,6 +429,14 @@ impl Desk {
                             ))
                         })
                         .child(self.favorite_button("star-key", Item::Key(d.key.clone()), cx))
+                        .child(tool(
+                            "reveal-key",
+                            "folder-open",
+                            tr("在键浏览器中定位"),
+                            MUTED,
+                            cx,
+                            Desk::reveal_key,
+                        ))
                         .child(spacer())
                         .when(self.page.appending.is_none(), |bar| {
                             bar.child(tool(
@@ -430,8 +474,14 @@ impl Desk {
                                 && ty == "string"
                                 && d.rows.first().is_some_and(|r| !r.binary),
                             |r| {
-                                r.child(divider())
-                                    .child(muted(format!("{} B", d.rows[0].text.len())))
+                                let original = d.rows[0].text.len();
+                                let draft = self.page.with_text(cx, str::len);
+                                let size = if draft == original || self.widths.compact(cx) {
+                                    format!("{draft} B")
+                                } else {
+                                    format!("{original} → {draft} B")
+                                };
+                                r.child(divider()).child(muted(size).flex_shrink_0())
                             },
                         )
                         .child(spacer())
@@ -586,7 +636,7 @@ impl Desk {
         let has_value = doc.is_some_and(|d| d.rows.get(self.page.selected).is_some());
         if has_value && ty != "set" && !inline {
             let supports_json = !binary && matches!(ty, "string" | "json" | "hash" | "list");
-            let mut tools = row().h(px(35.)).gap_2().flex_shrink_0();
+            let mut tools = row().h(px(33.)).gap_1().flex_shrink_0();
             if supports_json && (valid_json || self.page.presentation.is_some()) {
                 tools = tools.child(
                     segments()
@@ -731,6 +781,8 @@ impl Desk {
                 .border_1()
                 .border_color(palette::rgb(if invalid_json {
                     RED
+                } else if self.page.conflict.is_some() {
+                    AMBER
                 } else if self.page.watch.changed_row(self.page.selected) {
                     GREEN
                 } else {
@@ -816,6 +868,7 @@ impl Desk {
             row()
                 .flex_shrink_0()
                 .gap_2()
+                .min_h(px(33.))
                 .when(ty != "set" && !(dirty && compact), |r| {
                     r.child(
                         row()
@@ -824,7 +877,7 @@ impl Desk {
                             .child(
                                 muted(if dirty {
                                     tr("未保存")
-                                } else if binary || !can_write {
+                                } else if self.locked || binary || !can_write {
                                     tr("只读预览")
                                 } else {
                                     if valid_json {
@@ -852,6 +905,16 @@ impl Desk {
                 )
                 .child(spacer())
                 .when(has_value && ty == "set", |r| r.child(self.value_more(cx)))
+                .when(dirty && has_value && can_write, |r| {
+                    r.child(tool(
+                        "revert-value",
+                        "undo-2",
+                        tr("还原本地原值，不写入 Redis"),
+                        MUTED,
+                        cx,
+                        |s, w, c| s.intent(Intent::RevertValue, w, c),
+                    ))
+                })
                 .when(dirty && has_value, |r| {
                     r.child(
                         btn(
@@ -965,6 +1028,7 @@ impl Desk {
                 Intent::Connect(..) | Intent::Disconnect => tf!("重新连接或断开将关闭此连接所有 DB 的标签页，并放弃 {} 份未保存的草稿。", "Reconnecting or disconnecting closes all DB tabs on this connection and discards {} drafts.",
                     self.draft_count(cx)
                 ),
+                Intent::RevertValue => tf!("放弃「{}」当前值的修改并还原到本地原值？不会写入 Redis。","Discard edits to the current value of “{}” and revert to the local original? Redis will not be modified.", self.page.title(cx)),
                 Intent::Close(id) => tf!("关闭「{}」并放弃未保存的草稿？", "Close “{}” and discard the unsaved draft?",
                     self.find_page(id).map(|p| p.title(cx)).unwrap_or_default()
                 ),

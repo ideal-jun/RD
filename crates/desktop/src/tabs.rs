@@ -116,15 +116,20 @@ impl Page {
             inspect::Hint::detect(self.editor.read(c).value().as_bytes(), self.checks_json())
         };
     }
-    pub fn text(&self, cx: &App) -> String {
+    // Use the same bytes for dirty checks, size display and writes, even
+    // when the editor shows an automatically indented JSON presentation.
+    pub fn with_text<T>(&self, cx: &App, read: impl FnOnce(&str) -> T) -> T {
         if let Some(field) = &self.inline {
-            return val(field, cx);
+            return read(&field.read(cx).value());
         }
-        let draft = self.editor.read(cx).value().to_string();
-        match &self.presentation {
+        let draft = self.editor.read(cx).value();
+        read(match &self.presentation {
             Some(p) => p.value(&draft),
-            None => draft,
-        }
+            None => &draft,
+        })
+    }
+    pub fn text(&self, cx: &App) -> String {
+        self.with_text(cx, str::to_owned)
     }
     pub fn dirty(&self, cx: &App) -> bool {
         if let Some(g) = &self.grid {
@@ -137,7 +142,7 @@ impl Page {
             return form.table.dirty(cx);
         }
         self.conflict.is_some()
-            || self.text(cx) != self.original
+            || self.with_text(cx, |value| value != self.original)
             || self.doc.as_ref().is_some_and(|d| {
                 d.kind == "zset"
                     && d.rows
@@ -281,6 +286,15 @@ impl Desk {
                 return;
             }
             self.dismiss_databases(w, cx);
+        } else if (self.connection_menu || self.tab == Tab::Home)
+            && self.confirm.is_none()
+            && !primary
+            && !mods.shift
+            && !mods.alt
+            && matches!(key, "up" | "down")
+            && self.step_connection(key == "up", w, cx)
+        {
+            // Consumed below before the input moves its caret.
         } else if self.connection_menu {
             if key != "escape" {
                 return;
@@ -312,6 +326,8 @@ impl Desk {
             } else if self.popup.is_none() && self.confirm.is_none() {
                 return;
             }
+        } else if key == "k" && primary && mods.shift && self.active.is_some() {
+            self.open_switcher(w, cx);
         } else if key == "f1" && matches!(self.tab, Tab::Home | Tab::Console | Tab::Data) {
             self.open_learning(w, cx);
         } else if self.tab == Tab::Home
@@ -324,7 +340,7 @@ impl Desk {
                 f.set_selected_range(0..f.value().len(), c);
             });
         } else if self.tab == Tab::Home && key == "escape" {
-            set(&self.connection_filter, "", w, cx);
+            self.reset_connection_search(w, cx);
             w.focus(&self.focus, cx);
         } else if primary
             && ((mods.shift && matches!(key, "[" | "]")) || matches!(key, "{" | "}"))
@@ -420,6 +436,20 @@ impl Desk {
                     w.prevent_default();
                     cx.notify();
                     return;
+                }
+                "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9"
+                    if primary && !mods.shift && !mods.alt =>
+                {
+                    let number = usize::from(key.as_bytes()[0] - b'0');
+                    let page = if number == 9 {
+                        self.all_pages().last()
+                    } else {
+                        self.all_pages().nth(number - 1)
+                    };
+                    let Some(id) = page.map(|p| p.id) else {
+                        return;
+                    };
+                    Intent::Switch(id)
                 }
                 "w" if primary && self.page.id != 0 => Intent::Close(self.page.id),
                 "t" if primary => Intent::New(String::new()),

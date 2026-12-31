@@ -4,6 +4,19 @@ use crate::key_ops::{MenuAction, TimeMode};
 use desk_core::i18n::tr;
 use desk_core::tf;
 
+// Keep the distinguishing suffix of namespaced keys in narrow tabs.
+fn tab_caption(title: &str) -> String {
+    if title.chars().nth(18).is_none() {
+        return title.to_owned();
+    }
+    let start = title.char_indices().rev().nth(10).unwrap().0;
+    format!(
+        "{}…{}",
+        title.chars().take(6).collect::<String>(),
+        &title[start..]
+    )
+}
+
 impl Page {
     pub(crate) fn title(&self, cx: &App) -> String {
         if let Some(draft) = &self.new_key {
@@ -33,8 +46,26 @@ impl Desk {
         };
         let color = p.doc.as_ref().map_or(BLUE, |d| type_style(&d.kind).1);
         let key = p.key.clone();
+        let caption = match key.as_deref().and_then(|k| std::str::from_utf8(k).ok()) {
+            Some(text) if text.len() > title.len() && !text.chars().any(char::is_control) => {
+                tab_caption(text)
+            }
+            _ => tab_caption(&title),
+        };
+        let tip = if dirty {
+            format!("{} · {}", title, tr("未保存"))
+        } else {
+            title
+        };
         row()
             .id(("key-tab", id))
+            .on_mouse_down(
+                MouseButton::Middle,
+                cx.listener(move |s, _, w, c| {
+                    c.stop_propagation();
+                    s.intent(Intent::Close(id), w, c);
+                }),
+            )
             .h_full()
             .flex_shrink_0()
             .pr_1()
@@ -64,7 +95,7 @@ impl Desk {
                     s.intent(Intent::Switch(id), w, c)
                 })
                 .h_full()
-                .max_w(px(177.))
+                .max_w(px(208.))
                 .pl_3()
                 .pr_1()
                 .gap(px(7.))
@@ -82,10 +113,10 @@ impl Desk {
                         .truncate()
                         .text_size(px(12.))
                         .text_color(palette::rgb(if active { FG } else { 0xb6bfd1 }))
-                        .child(title.clone()),
+                        .child(caption),
                 )
-                .when(dirty, |r| r.child(dot(AMBER).flex_shrink_0()))
-                .tooltip(move |w, c| Tooltip::new(title.clone()).build(w, c)),
+                .child(dot(AMBER).flex_shrink_0().when(!dirty, |r| r.invisible()))
+                .tooltip(move |w, c| Tooltip::new(tip.clone()).build(w, c)),
             )
             .child(
                 clickable(format!("close-{id}"), cx, move |s, w, c| {
@@ -96,7 +127,8 @@ impl Desk {
                 .justify_center()
                 .rounded(px(4.))
                 .hover(|s| s.bg(palette::rgb(LINE)))
-                .child(glyph("x", 13., MUTED)),
+                .child(glyph("x", 13., MUTED))
+                .tooltip(|w, c| Tooltip::new(tr("关闭标签 · 也可用鼠标中键")).build(w, c)),
             )
     }
     pub(super) fn data_workspace(&self, cx: &mut Cx) -> Div {
@@ -118,7 +150,7 @@ impl Desk {
             .border_color(palette::rgb(EDGE))
             .pr_1()
             .child(strip)
-            .when(self.background.len() >= 2, |r| {
+            .when(!self.background.is_empty(), |r| {
                 r.child(tool(
                     "tab-left",
                     "chevron-left",
@@ -531,5 +563,18 @@ impl Desk {
             .bg(rgba(0x060a12b0))
             .occlude()
             .child(card)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::tab_caption;
+    #[test]
+    fn tab_caption_keeps_unicode_suffix() {
+        assert_eq!(tab_caption("user:42"), "user:42");
+        assert_eq!(
+            tab_caption("订单:customer:pending:12345"),
+            "订单:cus…nding:12345"
+        );
     }
 }

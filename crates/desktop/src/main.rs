@@ -55,7 +55,6 @@ gpui_kit::actions!(redis_desk, [Quit]);
 fn main() {
     let rt = tokio::runtime::Runtime::new().expect("Tokio");
     let runtime = rt.handle().clone();
-    let start = workspace::startup_profiles(std::env::args().skip(1));
     gpui_kit::application()
         .with_assets(assets::AllAssets)
         .run(move |cx| {
@@ -100,7 +99,7 @@ fn main() {
             };
             gpui_kit::open_window(options, cx, |window, cx| {
                 window.activate_window();
-                cx.new(|cx| Desk::new(runtime, start, window, cx))
+                cx.new(|cx| Desk::new(runtime, window, cx))
             })
             .unwrap_or_else(|e| panic!("{}: {e}", tr("无法打开 RD")));
             cx.activate(true);
@@ -184,6 +183,7 @@ enum Confirm {
 enum Intent {
     Open(Vec<u8>, u64, String, MemberMode),
     Refresh,
+    RevertValue,
     Connect(Box<Profile>, Option<Secrets>),
     Key(Vec<u8>),
     Switch(usize),
@@ -267,6 +267,7 @@ struct Desk {
     profiles: Vec<Profile>,
     connection_menu: bool,
     connection_filter: Field,
+    connections: views::ConnectionList,
     widths: views::PanelWidths,
     settings: form::Form,
     catalog: Worker,
@@ -557,12 +558,7 @@ impl Desk {
         }
         cx.notify();
     }
-    fn new(
-        runtime: tokio::runtime::Handle,
-        start: Result<Vec<Profile>>,
-        w: &mut Window,
-        cx: &mut Cx,
-    ) -> Self {
+    fn new(runtime: tokio::runtime::Handle, w: &mut Window, cx: &mut Cx) -> Self {
         cx.spawn_in(w, async move |view, cx| {
             let mut tick = 0;
             loop {
@@ -709,6 +705,7 @@ impl Desk {
             profiles: vec![],
             connection_menu: false,
             connection_filter: Self::connection_search(w, cx),
+            connections: Default::default(),
             widths: views::PanelWidths::new(cx),
             settings: form::Form::new(Profile::local(), Secrets::default(), w, cx),
             catalog,
@@ -725,7 +722,7 @@ impl Desk {
                 }
             }
         }
-        match start {
+        match workspace::startup_profiles(std::env::args().skip(1)) {
             Ok(profiles) => {
                 for p in profiles.into_iter().rev() {
                     d.intent(Intent::Connect(Box::new(p), None), w, cx);
@@ -1311,6 +1308,10 @@ impl Desk {
             Intent::Disconnect => self.disconnect(w, cx),
             Intent::Open(k, cursor, filter, mode) => {
                 self.send(Req::Get(k, cursor, filter, mode));
+            }
+            Intent::RevertValue => {
+                self.select(self.page.selected, w, cx);
+                self.note(tr("已还原到本地原值"));
             }
             Intent::Refresh => {
                 if let Some(d) = &self.page.doc {

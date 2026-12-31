@@ -140,9 +140,14 @@ impl Desk {
                     }),
                 );
             }
+            let shortcut = if cfg!(target_os = "macos") {
+                "⌘ ⇧ K"
+            } else {
+                "Ctrl Shift K"
+            };
             let tip = tf!(
-                "切换连接\n{} · {}",
-                "Switch connection\n{} · {}",
+                "切换连接   {shortcut}\n{} · {}",
+                "Switch connection   {shortcut}\n{} · {}",
                 p.name,
                 p.address
             );
@@ -250,11 +255,26 @@ impl Desk {
             .border_color(palette::rgb(EDGE))
             .child(bar)
     }
+    pub(super) fn reveal_key(&mut self, w: &mut Window, c: &mut Cx) {
+        let db = &mut self.live.database;
+        let Some(key) = db.page.key.as_deref() else {
+            return;
+        };
+        match db.keys.reveal(key) {
+            Ok(i) => {
+                self.open_section(library::Section::Keys, 0, w, c);
+                self.key_scroll.scroll_to_item(i, ScrollStrategy::Center);
+                c.notify();
+            }
+            Err(message) => self.fail(message),
+        }
+    }
+
     fn key_toolbar(&self, cx: &mut Cx) -> Div {
         let tree = self.keys.layout() == Layout::Tree;
         row()
             .px(px(12.))
-            .h(px(50.))
+            .h(px(42.))
             .flex_shrink_0()
             .child(
                 segments()
@@ -323,7 +343,7 @@ impl Desk {
                 }),
             )
             .w_full()
-            .h(px(33.))
+            .h(px(31.))
             .rounded(px(6.))
             .pl(px(8. + indent))
             .pr_2()
@@ -485,6 +505,21 @@ impl Desk {
                 .contains(&Item::Key(key.clone())),
             |r| r.child(glyph("star-fill", 12., AMBER)),
         )
+        .when(!selected && !self.tools.selecting, |r| {
+            if let Some(page) = self
+                .background
+                .values()
+                .find(|p| p.key.as_deref() == Some(key.as_slice()))
+            {
+                r.child(
+                    dot(if page.background_dirty { AMBER } else { BLUE })
+                        .size(px(6.))
+                        .flex_shrink_0(),
+                )
+            } else {
+                r
+            }
+        })
         .when(selected && !self.tools.selecting, |r| {
             r.child(glyph("chevron-right", 13., BLUE))
         })
@@ -575,7 +610,7 @@ impl Desk {
             .border_color(palette::rgb(EDGE))
             .child(
                 row()
-                    .h(px(53.))
+                    .h(px(46.))
                     .px(px(14.))
                     .gap_1()
                     .flex_shrink_0()

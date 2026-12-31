@@ -3,6 +3,56 @@ use super::*;
 use desk_core::i18n::tr;
 use desk_core::tf;
 
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+enum Scope {
+    #[default]
+    All,
+    Favorites,
+    Online,
+}
+
+#[derive(Default)]
+pub(crate) struct ConnectionList {
+    scope: Scope,
+    selected: Option<String>,
+    scroll: ScrollHandle,
+}
+
+impl Scope {
+    fn includes(self, entry: &Entry) -> bool {
+        match self {
+            Scope::All => true,
+            Scope::Favorites => entry.state.favorite,
+            Scope::Online => entry.session.is_some_and(|ws| ws.active.is_some()),
+        }
+    }
+}
+
+impl ConnectionList {
+    fn reset_cursor(&mut self) {
+        self.selected = None;
+        self.scroll.set_offset(Default::default());
+    }
+    fn step(&mut self, entries: &[Entry], up: bool) {
+        if entries.is_empty() {
+            self.reset_cursor();
+            return;
+        }
+        let current = entries
+            .iter()
+            .position(|e| self.selected.as_ref() == Some(&e.config.id));
+        let last = entries.len() - 1;
+        let index = match (current, up) {
+            (None | Some(0), true) => last,
+            (Some(i), true) => i - 1,
+            (Some(i), false) if i < last => i + 1,
+            _ => 0,
+        };
+        self.selected = Some(entries[index].config.id.clone());
+        self.scroll.scroll_to_item(index);
+    }
+}
+
 fn connection_matches(p: &Profile, query: &str) -> bool {
     query.is_empty()
         || [&p.name, &p.address]
@@ -136,6 +186,31 @@ impl Desk {
         let query = val(&self.connection_filter, cx).trim().to_lowercase();
         catalog(&self.profiles, &self.states, self.sessions(), &query)
     }
+    pub(crate) fn reset_connection_search(&mut self, w: &mut Window, c: &mut Cx) {
+        self.connections = Default::default();
+        set(&self.connection_filter, "", w, c);
+    }
+    pub(crate) fn step_connection(&mut self, up: bool, w: &mut Window, c: &mut Cx) -> bool {
+        if !self.connection_filter.focus_handle(c).is_focused(w)
+            || self
+                .connection_filter
+                .update(c, |f, c| f.marked_text_range(w, c).is_some())
+        {
+            return false;
+        }
+        let mut list = std::mem::take(&mut self.connections);
+        let mut entries = self.connection_entries(c);
+        entries.retain(|e| list.scope.includes(e));
+        if self.connection_menu
+            && list.selected.is_none()
+            && val(&self.connection_filter, c).is_empty()
+        {
+            list.selected = self.active.as_ref().map(|p| p.id.clone());
+        }
+        list.step(&entries, up);
+        self.connections = list;
+        true
+    }
     pub(crate) fn clear_unmatched_filter(&self, w: &mut Window, c: &mut Cx) {
         if !val(&self.connection_filter, c).is_empty() && self.connection_entries(c).is_empty() {
             set(&self.connection_filter, "", w, c);
@@ -158,9 +233,19 @@ impl Desk {
                 return;
             }
             match e {
-                InputEvent::Change => c.notify(),
+                InputEvent::Change => {
+                    s.connections.reset_cursor();
+                    c.notify();
+                }
                 InputEvent::PressEnter { .. } => {
-                    if let [entry] = s.connection_entries(c).as_slice() {
+                    let mut entries = s.connection_entries(c);
+                    entries.retain(|e| s.connections.scope.includes(e));
+                    let chosen = match &s.connections.selected {
+                        Some(id) => entries.iter().find(|e| &e.config.id == id),
+                        None if entries.len() == 1 => entries.first(),
+                        _ => None,
+                    };
+                    if let Some(entry) = chosen {
                         s.enter_connection(entry.config.clone(), w, c);
                         c.notify();
                     }
@@ -182,10 +267,11 @@ impl Desk {
             self.intent(Intent::Connect(Box::new(p), None), w, c);
         }
     }
-    pub(super) fn open_switcher(&mut self, w: &mut Window, c: &mut Cx) {
+    pub(crate) fn open_switcher(&mut self, w: &mut Window, c: &mut Cx) {
         if !self.can_move() {
             return;
         }
+        self.connections = Default::default();
         self.connection_menu = true;
         self.completion = None;
         self.tools.show_searches = false;
@@ -201,6 +287,7 @@ impl Desk {
     }
     fn entry_button(&self, entry: &Entry, compact: bool, cx: &mut Cx) -> Stateful<Div> {
         let p = entry.target();
+        let selected = self.connections.selected.as_ref() == Some(&entry.config.id);
         let ws = entry.session;
         let active = ws.and_then(|s| s.active.as_ref());
         let db = active.unwrap_or(p).db;
@@ -282,8 +369,13 @@ impl Desk {
         .gap(px(if compact { 9. } else { 14. }))
         .rounded(px(8.))
         .when(compact, |r| {
-            r.hover(|r| r.bg(palette::rgb(CTRL)))
-                .when(current, |r| r.bg(palette::rgb(SELECT)))
+            r.hover(|r| r.bg(palette::rgb(CTRL))).when(
+                selected
+                    || (current
+                        && self.connections.selected.is_none()
+                        && val(&self.connection_filter, cx).is_empty()),
+                |r| r.bg(palette::rgb(SELECT)),
+            )
         })
         .when(!compact, |r| {
             r.child(
@@ -342,9 +434,15 @@ impl Desk {
                 ),
         )
         .when(!compact, |r| {
-            r.child(dot(color))
-                .child(muted(status).text_color(palette::rgb(color)))
-                .child(glyph("chevron-right", 15., MUTED))
+            r.child(
+                row()
+                    .w(px(96.))
+                    .flex_shrink_0()
+                    .gap(px(7.))
+                    .child(dot(color))
+                    .child(muted(status).text_color(palette::rgb(color))),
+            )
+            .child(glyph("chevron-right", 15., MUTED))
         })
         .when(compact && current, |r| r.child(glyph("check", 15., BLUE)))
         .tooltip(move |w, c| Tooltip::new(detail.clone()).build(w, c))
@@ -354,13 +452,14 @@ impl Desk {
         let id = p.id.clone();
         let favorite = entry.state.favorite;
         let edit = p.clone();
+        let selected = self.connections.selected.as_ref() == Some(&p.id);
         let mut card = row()
-            .h(px(82.))
+            .h(px(72.))
             .w_full()
             .flex_shrink_0()
             .border_1()
-            .border_color(palette::rgb(EDGE))
-            .bg(palette::rgb(PANEL))
+            .border_color(palette::rgb(if selected { BLUE } else { EDGE }))
+            .bg(palette::rgb(if selected { SELECT } else { PANEL }))
             .hover(|r| {
                 r.border_color(palette::rgb(0x80a9ff))
                     .bg(palette::rgb(0x222630))
@@ -427,8 +526,7 @@ impl Desk {
         card
     }
     pub(super) fn connections_home(&self, cx: &mut Cx) -> Div {
-        let entries = self.connection_entries(cx);
-        let online = self.sessions().filter(|ws| ws.active.is_some()).count();
+        let mut entries = self.connection_entries(cx);
         let empty = self.profiles.is_empty() && self.sessions().next().is_none();
         let create = btn("add-profile", "", true, cx, new_connection)
             .h(px(35.))
@@ -453,21 +551,58 @@ impl Desk {
                 .child(muted(tr("支持单实例、Sentinel 和 Cluster")))
                 .child(create.mt_3());
         }
+        let mut filters = segments();
+        for (scope, id, title) in [
+            (Scope::All, "scope-all", tr("全部")),
+            (Scope::Favorites, "scope-starred", tr("收藏")),
+            (Scope::Online, "scope-online", tr("已连接")),
+        ] {
+            let count = entries.iter().filter(|entry| scope.includes(entry)).count();
+            filters = filters.child(
+                segment(
+                    id,
+                    title,
+                    self.connections.scope == scope,
+                    cx,
+                    move |s, w, c| {
+                        s.connections.scope = scope;
+                        s.connections.reset_cursor();
+                        s.connection_filter.update(c, |f, c| f.focus(w, c));
+                        c.notify();
+                    },
+                )
+                .gap_2()
+                .child(muted(count.to_string()).text_size(px(11.))),
+            );
+        }
+        entries.retain(|e| self.connections.scope.includes(e));
         let header = row()
             .gap_3()
-            .mb(px(22.))
+            .mb(px(18.))
             .flex_shrink_0()
             .child(heading(tr("我的连接")).text_size(px(23.)))
-            .child(muted(tf!("{online} 个在线", "{online} online")))
             .child(spacer())
-            .child(div().w(px(212.)).child(self.connection_input()))
             .child(create);
+        let shortcut = if cfg!(target_os = "macos") {
+            "⌘ K"
+        } else {
+            "Ctrl K"
+        };
+        let toolbar = row()
+            .flex_shrink_0()
+            .mb_3()
+            .gap_3()
+            .child(filters)
+            .child(spacer())
+            .child(div().w(px(256.)).child(self.connection_input()))
+            .child(muted(shortcut).text_size(px(11.)));
         let mut list = col()
             .flex_1()
             .w_full()
             .id("home-list")
+            .track_scroll(&self.connections.scroll)
             .overflow_y_scroll()
-            .gap(px(10.))
+            .gap(px(8.))
             .pb_5();
         for entry in &entries {
             list = list.child(self.home_card(entry, cx));
@@ -484,17 +619,18 @@ impl Desk {
                         tr("清除筛选"),
                         false,
                         cx,
-                        |s, w, c| set(&s.connection_filter, "", w, c),
+                        |s, w, c| s.reset_connection_search(w, c),
                     )),
             );
         }
         col().size_full().items_center().child(
             col()
                 .size_full()
-                .max_w(px(864.))
+                .max_w(px(960.))
                 .px(px(32.))
-                .pt(px(42.))
+                .pt(px(30.))
                 .child(header)
+                .child(toolbar)
                 .child(list),
         )
     }
@@ -524,6 +660,7 @@ impl Desk {
         let mut list = col()
             .max_h(px(312.))
             .id("quick-connections")
+            .track_scroll(&self.connections.scroll)
             .overflow_y_scroll()
             .gap(px(2.));
         for entry in &entries {
@@ -545,7 +682,7 @@ impl Desk {
             } else {
                 158.
             }))
-            .w(px(318.))
+            .w(px(354.))
             .p(px(7.))
             .gap(px(6.))
             .bg(palette::rgb(PANEL))
@@ -637,6 +774,39 @@ mod tests {
             1
         );
         assert!(catalog(&profiles, &states, std::iter::empty(), "absent").is_empty());
+    }
+    #[test]
+    fn cursor_wraps_and_follows_identity_across_reordering() {
+        let profiles = ["a", "b", "c"].map(|id| Profile {
+            id: id.into(),
+            ..Profile::local()
+        });
+        let mut entries = catalog(&profiles, &HashMap::new(), std::iter::empty(), "");
+        let mut list = super::ConnectionList::default();
+        list.step(&entries, true);
+        assert_eq!(list.selected.as_deref(), Some("c"));
+        list.step(&entries, false);
+        assert_eq!(list.selected.as_deref(), Some("a"));
+        entries.swap(0, 1);
+        list.step(&entries, false);
+        assert_eq!(list.selected.as_deref(), Some("c"));
+        list.step(&[], false);
+        assert!(list.selected.is_none());
+    }
+    #[test]
+    fn scopes_keep_favorites_separate_from_online_sessions() {
+        let profiles = [Profile::local()];
+        let states = HashMap::from([(
+            profiles[0].id.clone(),
+            ProfileState {
+                favorite: true,
+                opened: 0,
+            },
+        )]);
+        let entries = catalog(&profiles, &states, std::iter::empty(), "");
+        assert!(super::Scope::All.includes(&entries[0]));
+        assert!(super::Scope::Favorites.includes(&entries[0]));
+        assert!(!super::Scope::Online.includes(&entries[0]));
     }
     #[test]
     fn filter_connection_names_addresses_and_sentinel_services() {

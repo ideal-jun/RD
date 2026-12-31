@@ -1,5 +1,24 @@
 // Only application-owned strings are looked up. Formatted text uses tf! at the call site.
 pub(super) static TEXT: &[(&str, &str)] = &[
+    (
+        "当前列表未加载此 Key，请检查筛选条件或加载更多",
+        "Key not loaded. Check filters or load more keys.",
+    ),
+    (
+        "路径过长，请使用平铺模式定位",
+        "Path too long. Switch to Flat to locate this key.",
+    ),
+    (
+        "关闭标签 · 也可用鼠标中键",
+        "Close tab · Middle-click also closes it",
+    ),
+    ("已还原到本地原值", "Reverted to the local original"),
+    ("在键浏览器中定位", "Reveal in key browser"),
+    (
+        "还原本地原值，不写入 Redis",
+        "Revert to the local original without writing to Redis",
+    ),
+    ("快速打开 Key", "Quick open"),
     ("失败", "Failed"),
     ("部分完成", "Partial"),
     ("记录的数据库不一致", "DB mismatch"),

@@ -233,6 +233,7 @@ impl Desk {
     }
     fn reset_home(&mut self, from_form: bool, w: &mut Window, c: &mut Cx) {
         self.tab = Tab::Home;
+        self.connections = Default::default();
         self.connection_menu = false;
         self.theme_menu = false;
         self.settings = form::Form::new(Profile::local(), Secrets::default(), w, c);

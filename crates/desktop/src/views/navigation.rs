@@ -24,8 +24,10 @@ pub(crate) fn display_key(value: &[u8]) -> String {
 }
 
 pub(super) const BAR_HEIGHT: f32 = 50.;
-pub(super) const RAIL: f32 = 50.;
+pub(super) const RAIL: f32 = 52.;
 const RAIL_TOP: f32 = 11.;
+const RAIL_ITEM: f32 = 36.;
+const RAIL_GAP: f32 = 7.;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TopMenu {
@@ -64,7 +66,7 @@ pub(crate) struct NavAnchors {
     pub(super) db: NavAnchor,
 }
 
-const PRIMARY: [Tab; 2] = [Tab::Data, Tab::Monitor];
+const PRIMARY: [Tab; 3] = [Tab::Data, Tab::Messages, Tab::Monitor];
 const OPS: [Tab; 3] = [Tab::Slow, Tab::Operations, Tab::Journal];
 
 fn nav_item(tab: Tab) -> (&'static str, &'static str) {
@@ -72,7 +74,7 @@ fn nav_item(tab: Tab) -> (&'static str, &'static str) {
         Tab::Data => (tr("数据浏览"), "database"),
         Tab::Console => (tr("控制台"), "square-terminal"),
         Tab::Monitor => (tr("监控"), "activity"),
-        Tab::Messages => (tr("消息管理"), "messages-square"),
+        Tab::Messages => (tr("发布订阅"), "radio"),
         Tab::Slow => (tr("慢查询"), "clock-3"),
         Tab::Operations => (tr("运维分析"), "chart-pie"),
         Tab::Journal => (tr("操作记录"), "rotate-ccw-clock"),
@@ -122,7 +124,7 @@ fn rail_item(
     f: impl Fn(&mut Desk, &mut Window, &mut Cx) + 'static,
 ) -> Stateful<Div> {
     clickable(id, cx, f)
-        .size(px(36.))
+        .size(px(RAIL_ITEM))
         .justify_center()
         .rounded(px(8.))
         .tooltip(move |w, c| Tooltip::new(title).build(w, c))
@@ -195,16 +197,17 @@ impl Desk {
             .on_mouse_down(MouseButton::Right, |_, _, c| c.stop_propagation());
         match menu {
             TopMenu::More => {
-                let (title, icon) = nav_item(Tab::Messages);
+                // Home and the primary buttons precede More.
+                let offset = (1 + PRIMARY.len()) as f32 * (RAIL_ITEM + RAIL_GAP);
                 card = card
                     .left(px(RAIL + 5.))
-                    .top(px(BAR_HEIGHT + RAIL_TOP + 126.))
+                    .top(px(BAR_HEIGHT + RAIL_TOP + offset))
                     .child(group_title(tr("开发工具")))
                     .child(
                         option(
                             "nav-messages",
-                            title,
-                            icon,
+                            tr("消息管理"),
+                            "messages-square",
                             self.tab == Tab::Messages,
                             cx,
                             |s, w, c| s.navigate(Tab::Messages, w, c),
@@ -317,7 +320,7 @@ impl Desk {
             .items_center()
             .pt(px(RAIL_TOP))
             .pb_3()
-            .gap(px(7.))
+            .gap(px(RAIL_GAP))
             .bg(palette::rgb(BG))
             .border_r_1()
             .border_color(palette::rgb(EDGE))
@@ -332,35 +335,46 @@ impl Desk {
         if self.active.is_some() {
             for tab in PRIMARY {
                 let (title, icon) = nav_item(tab);
-                rail = rail.child(rail_item(
-                    icon,
-                    icon,
-                    if tab == Tab::Data {
-                        tr("数据")
-                    } else {
-                        title
-                    },
-                    self.tab == tab || (tab == Tab::Data && self.tab == Tab::Console),
-                    cx,
-                    move |s, w, c| s.navigate(tab, w, c),
-                ));
+                let pubsub = tab == Tab::Messages;
+                let active = match tab {
+                    Tab::Data => matches!(self.tab, Tab::Data | Tab::Console),
+                    Tab::Messages => self.tab == tab && !self.messages.stream,
+                    _ => self.tab == tab,
+                };
+                rail = rail.child(
+                    rail_item(
+                        icon,
+                        icon,
+                        if tab == Tab::Data {
+                            tr("数据")
+                        } else {
+                            title
+                        },
+                        active,
+                        cx,
+                        move |s, w, c| {
+                            if pubsub {
+                                s.messages.stream = false;
+                            }
+                            s.navigate(tab, w, c)
+                        },
+                    )
+                    .when(pubsub && self.messages.subscription.is_some(), |r| {
+                        r.relative().child(dot(GREEN).absolute().right_1().top_1())
+                    }),
+                );
             }
             let extra = (!PRIMARY.contains(&self.tab) && self.tab != Tab::Console)
+                || (self.tab == Tab::Messages && self.messages.stream)
                 || self.top_menu == Some(TopMenu::More);
-            rail = rail.child(
-                rail_item(
-                    "nav-more",
-                    "ellipsis",
-                    tr("更多"),
-                    extra,
-                    cx,
-                    |s, w, c| s.show_top(TopMenu::More, w, c),
-                )
-                .relative()
-                .when(self.messages.subscription.is_some(), |r| {
-                    r.child(dot(GREEN).absolute().right_1().top_1())
-                }),
-            );
+            rail = rail.child(rail_item(
+                "nav-more",
+                "ellipsis",
+                tr("更多"),
+                extra,
+                cx,
+                |s, w, c| s.show_top(TopMenu::More, w, c),
+            ));
         }
         rail.child(spacer()).child(rail_item(
             "app-settings",
@@ -617,7 +631,20 @@ impl Desk {
             .when(self.shelf.section == library::Section::Keys, |r| {
                 use key_ops::MenuAction;
                 let tree = self.keys.layout() == key_tree::Layout::Tree;
+                let filtered = self.search.filter != Default::default();
                 r.child(
+                    tool(
+                        "filter-keys",
+                        "funnel",
+                        tr("高级筛选 · 类型与剩余时间"),
+                        if filtered { BLUE } else { MUTED },
+                        cx,
+                        Desk::show_filters,
+                    )
+                    .size(px(25.))
+                    .when(filtered, |r| r.bg(palette::rgb(SELECT))),
+                )
+                .child(
                     tool(
                         "toggle-layout",
                         if tree { "list" } else { "folder" },
@@ -643,9 +670,8 @@ impl Desk {
             .child(self.popup_button(PopupKind::Browser, "list-actions", tr("列表操作"), cx))
     }
 
-    pub(super) fn key_search(&self, cx: &mut Cx) -> Div {
+    fn key_search(&self, cx: &mut Cx) -> Div {
         let browsing = self.shelf.section == library::Section::Keys;
-        let filtered = self.search.filter != Default::default();
         let field = if browsing {
             &self.pattern
         } else {
@@ -669,27 +695,11 @@ impl Desk {
                     .tooltip(|w, c| Tooltip::new(super::lookup::quick_open_hint()).build(w, c)),
             );
         row()
-            .px(px(15.))
-            .h(px(56.))
-            .gap_2()
-            .bg(palette::rgb(BG))
-            .border_b_1()
-            .border_color(palette::rgb(EDGE))
+            .px(px(9.))
+            .pt(px(5.))
+            .h(px(41.))
+            .gap_1()
             .flex_shrink_0()
-            .when(browsing, |r| {
-                let label = match self.search.filter.kinds.as_slice() {
-                    [kind] => kind.to_uppercase(),
-                    [] if !filtered => tr("全部类型").to_owned(),
-                    _ => tr("高级筛选").to_owned(),
-                };
-                r.child(
-                    btn("filter-keys", label, false, cx, Desk::show_filters)
-                        .h(px(33.))
-                        .when(filtered, |v| v.text_color(palette::rgb(BLUE)))
-                        .child(glyph("chevron-down", 13., MUTED))
-                        .tooltip(|w, c| Tooltip::new(tr("高级筛选 · 类型与剩余时间")).build(w, c)),
-                )
-            })
             .child(
                 div()
                     .id("key-search-field")
@@ -708,21 +718,25 @@ impl Desk {
                     })
                     .child(search),
             )
-            .child(tool(
-                "reload",
-                "refresh-cw",
-                tr("刷新列表"),
-                MUTED,
-                cx,
-                |s, _, _| s.refresh_keys(),
-            ))
+            .child(
+                tool(
+                    "reload",
+                    "refresh-cw",
+                    tr("刷新列表"),
+                    MUTED,
+                    cx,
+                    |s, _, _| s.refresh_keys(),
+                )
+                .size(px(26.)),
+            )
             .child(
                 btn("create", "", true, cx, |s, w, c| {
                     s.intent(Intent::New(String::new()), w, c)
                 })
-                .h(px(33.))
-                .child(glyph("plus", 15., 0xffffff))
-                .child(tr("新建 Key")),
+                .size(px(26.))
+                .px_0()
+                .child(glyph("plus", 16., 0xffffff))
+                .tooltip(|w, c| Tooltip::new(tr("新建 Key")).build(w, c)),
             )
     }
 
@@ -1025,7 +1039,7 @@ impl Desk {
         }))
     }
 
-    pub(super) fn recent_patterns(&self, cx: &mut Cx) -> Stateful<Div> {
+    fn recent_patterns(&self, cx: &mut Cx) -> Stateful<Div> {
         let entries = &self.shelf.library.searches;
         let mut list = col()
             .id("recent-patterns")
@@ -1051,9 +1065,9 @@ impl Desk {
         col()
             .id("key-history-popup")
             .absolute()
-            .left(px(112.))
-            .w(px(355.))
-            .top(px(50.))
+            .left(px(9.))
+            .right(px(9.))
+            .top(px(40.))
             .occlude()
             .shadow_lg()
             .on_mouse_down_out(cx.listener(|s, _, _, c| {
@@ -1096,6 +1110,7 @@ impl Desk {
             .bg(palette::rgb(BG))
             .border_r_1()
             .border_color(palette::rgb(EDGE))
+            .child(self.key_search(cx))
             .child(self.key_toolbar(cx));
         if !browsing {
             return list.child(self.library_panel(cx));
@@ -1231,7 +1246,10 @@ impl Desk {
         if self.tools.selecting && !self.tools.selected.is_empty() {
             list = list.child(self.selection_footer(cx));
         }
-        list
+        list.when(
+            self.tools.show_searches && !self.shelf.library.searches.is_empty(),
+            |r| r.child(self.recent_patterns(cx)),
+        )
     }
     pub(super) fn footer(&self, cx: &mut Cx) -> Div {
         let mut bar = row()

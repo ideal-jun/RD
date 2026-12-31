@@ -30,7 +30,11 @@ impl Desk {
         w.focus(&self.focus, c);
     }
     pub(super) fn shelf_tabs(&self, c: &mut Cx) -> Div {
-        let mut group = row().flex_1().min_w_0().gap_1();
+        let mut group = row()
+            .flex_1()
+            .min_w_0()
+            .gap_1()
+            .when(desk_core::i18n::is_english(), |r| r.gap_0());
         for (section, name) in [
             (Section::Keys, tr("全部")),
             (Section::Favorites, tr("收藏")),

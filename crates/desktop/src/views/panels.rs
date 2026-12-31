@@ -1,7 +1,7 @@
 use super::*;
 use gpui_kit::component::resizable::{ResizableState, h_resizable, resizable_panel, v_resizable};
 
-const KEYS: Pixels = px(322.);
+const KEYS: Pixels = px(284.);
 const MIN_KEYS: Pixels = px(236.);
 const MIN_WORKSPACE: Pixels = px(428.);
 
@@ -50,7 +50,7 @@ impl Desk {
         if self.tab != Tab::Data || self.active.is_none() {
             return panel.child(workspace);
         }
-        let split = h_resizable("key-split")
+        let browser = h_resizable("key-split")
             .with_state(&self.widths.keys)
             .on_resize(finish_resize)
             .child(
@@ -64,17 +64,6 @@ impl Desk {
                 resizable_panel()
                     .size_range(MIN_WORKSPACE..Pixels::MAX)
                     .child(workspace),
-            );
-        let browser = col()
-            .size_full()
-            .relative()
-            .child(self.key_search(cx))
-            .child(div().flex_1().min_h_0().child(split))
-            .when(
-                self.tools.show_searches
-                    && self.shelf.section == library::Section::Keys
-                    && !self.shelf.library.searches.is_empty(),
-                |r| r.child(self.recent_patterns(cx)),
             );
         let Some(dock) = self.dock else {
             return panel.child(browser);
@@ -233,13 +222,14 @@ impl Desk {
 }
 #[cfg(test)]
 mod tests {
-    use super::{KEYS, MIN_WORKSPACE, max_key_width, px};
+    use super::{KEYS, MIN_KEYS, MIN_WORKSPACE, max_key_width, px};
+    use crate::views::navigation::RAIL;
     #[test]
     fn key_pane_reserves_space_for_the_editor() {
         for w in [940., 1216., 1920.] {
-            let width = px(w);
+            let width = px(w - RAIL);
             let max = max_key_width(width);
-            assert!(KEYS <= max && max <= px(520.));
+            assert!(MIN_KEYS <= KEYS && KEYS <= max && max <= px(520.));
             assert!(width - max >= MIN_WORKSPACE);
         }
     }

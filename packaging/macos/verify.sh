@@ -5,7 +5,11 @@ cd "$(dirname "$0")/../.."
 app="$PWD/dist/RD.app"
 image="$PWD/dist/RD-$(uname -m).dmg"
 version=$(awk '/^\[workspace.package\]/{section=1;next} section && /^version = / {gsub(/"/,"",$3);print $3;exit}' Cargo.toml)
-[[ -n "$version" && "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")" == "$version" ]]
+actual=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")
+if [[ -z "$version" || "$actual" != "$version" ]]; then
+  echo "RD.app version mismatch: expected $version, found $actual" >&2
+  exit 1
+fi
 mkdir -p target/packaging.noindex
 work=$(mktemp -d "$PWD/target/packaging.noindex/rd-test.XXXXXXXX")
 mounted=0

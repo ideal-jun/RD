@@ -676,12 +676,8 @@ impl Desk {
         }
         let menu = col()
             .absolute()
-            .top(px(48.))
-            .right(px(if self.active.as_ref().is_some_and(|p| p.production) {
-                250.
-            } else {
-                158.
-            }))
+            .top(px(super::navigation::BAR_HEIGHT))
+            .right(self.nav_anchors.connection.offset())
             .w(px(354.))
             .p(px(7.))
             .gap(px(6.))
@@ -706,6 +702,20 @@ impl Desk {
                     .child(tr("管理连接"))
                     .child(spacer())
                     .child(glyph("arrow-right", 14., MUTED)),
+            )
+            .child(
+                clickable("disconnect-current", cx, |s, w, c| {
+                    s.dismiss_switcher(w, c);
+                    s.intent(Intent::Disconnect, w, c);
+                })
+                .h(px(34.))
+                .gap_2()
+                .rounded_md()
+                .px_2()
+                .hover(|r| r.bg(palette::rgb(HOVER)))
+                .text_color(palette::rgb(RED))
+                .child(glyph("power", 15., RED))
+                .child(tr("断开当前连接")),
             );
         div()
             .absolute()

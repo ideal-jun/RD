@@ -89,7 +89,7 @@ fn light(dark: u32) -> u32 {
 }
 impl Desk {
     pub fn change_theme(&mut self, choice: Choice, w: &mut Window, c: &mut Cx) {
-        self.theme_menu = false;
+        self.top_menu = None;
         self.theme = choice;
         choice.apply(w, c);
         if let Some(db) = &self.store

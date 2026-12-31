@@ -23,123 +23,320 @@ pub(crate) fn display_key(value: &[u8]) -> String {
     }
 }
 
-pub(super) fn language_switch(cx: &mut Cx) -> Stateful<Div> {
-    let en = desk_core::i18n::is_english();
-    clickable("switch-language", cx, Desk::switch_language)
-        .h(px(28.))
-        .min_w(px(34.))
-        .justify_center()
-        .px_1()
-        .rounded_md()
-        .text_size(px(12.))
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(palette::rgb(MUTED))
-        .hover(|r| r.bg(palette::rgb(CTRL)).text_color(palette::rgb(FG)))
-        .child(if en { "中文" } else { "EN" })
-        .tooltip(move |w, c| {
-            Tooltip::new(if en {
-                "切换到简体中文"
-            } else {
-                "Switch to English"
+pub(super) const BAR_HEIGHT: f32 = 46.;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TopMenu {
+    More,
+    Settings,
+}
+
+// Measure the actual button edges so menus follow window controls, translations,
+// long DB numbers and the production lock on every platform.
+#[derive(Default, Clone)]
+pub(super) struct NavAnchor(std::rc::Rc<std::cell::Cell<Pixels>>);
+impl NavAnchor {
+    pub(super) fn offset(&self) -> Pixels {
+        self.0.get().max(px(8.))
+    }
+    fn wrap(&self, child: impl IntoElement, left: bool) -> Div {
+        let edge = self.0.clone();
+        row()
+            .on_children_prepainted(move |bounds, w, _| {
+                if let Some(b) = bounds.first() {
+                    edge.set(if left {
+                        b.origin.x
+                    } else {
+                        w.viewport_size().width - b.right()
+                    });
+                }
             })
-            .build(w, c)
-        })
+            .child(child)
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct NavAnchors {
+    more: NavAnchor,
+    settings: NavAnchor,
+    pub(super) connection: NavAnchor,
+    pub(super) db: NavAnchor,
+}
+
+const PRIMARY: [Tab; 3] = [Tab::Data, Tab::Console, Tab::Monitor];
+const OPS: [Tab; 3] = [Tab::Slow, Tab::Operations, Tab::Journal];
+
+fn nav_item(tab: Tab) -> (&'static str, &'static str) {
+    match tab {
+        Tab::Data => (tr("数据浏览"), "database"),
+        Tab::Console => (tr("控制台"), "square-terminal"),
+        Tab::Monitor => (tr("监控"), "activity"),
+        Tab::Messages => (tr("消息管理"), "messages-square"),
+        Tab::Slow => (tr("慢查询"), "clock-3"),
+        Tab::Operations => (tr("运维分析"), "chart-pie"),
+        Tab::Journal => (tr("操作记录"), "rotate-ccw-clock"),
+        Tab::Home => (tr("首页"), "house"),
+        Tab::Settings => (tr("连接设置"), "settings"),
+    }
+}
+
+fn group_title(name: &'static str) -> Div {
+    muted(name).text_size(px(11.)).ml_2().mt_1().mb_1()
+}
+fn separator() -> Div {
+    div().h(px(1.)).my_1().mx_1().bg(palette::rgb(EDGE))
+}
+fn option(
+    id: &'static str,
+    title: &'static str,
+    icon: &'static str,
+    on: bool,
+    cx: &mut Cx,
+    action: impl Fn(&mut Desk, &mut Window, &mut Cx) + 'static,
+) -> Stateful<Div> {
+    clickable(id, cx, move |s, w, c| {
+        s.top_menu = None;
+        action(s, w, c)
+    })
+    .h(px(34.))
+    .px_2()
+    .gap_2()
+    .rounded_md()
+    .when(on, |r| {
+        r.bg(palette::rgb(SELECT)).text_color(palette::rgb(BLUE))
+    })
+    .hover(|r| r.bg(palette::rgb(HOVER)))
+    .child(glyph(icon, 15., if on { BLUE } else { MUTED }))
+    .child(title)
+    .child(spacer())
+    .when(on, |r| r.child(glyph("check", 14., BLUE)))
 }
 
 impl Desk {
+    fn navigate(&mut self, tab: Tab, w: &mut Window, c: &mut Cx) {
+        self.journal.check = None;
+        self.tab = tab;
+        match tab {
+            Tab::Journal => {
+                self.load_history();
+                w.focus(&self.focus, c);
+            }
+            Tab::Messages => w.focus(&self.focus, c),
+            Tab::Operations => self.open_ops(self.ops.page, w, c),
+            Tab::Console => self.console_mode(self.console.multi, w, c),
+            Tab::Slow => self.fetch_logs(),
+            Tab::Monitor if self.busy == 0 => self.send(Req::Tick(None)),
+            _ => {}
+        }
+    }
+
+    fn show_top(&mut self, menu: TopMenu, w: &mut Window, c: &mut Cx) {
+        self.completion = None;
+        self.tools.show_searches = false;
+        w.focus(&self.focus, c);
+        self.top_menu = Some(menu);
+    }
+
+    pub(super) fn settings_button(&self, cx: &mut Cx) -> Div {
+        let on = self.top_menu == Some(TopMenu::Settings);
+        self.nav_anchors
+            .settings
+            .wrap(
+                tool(
+                    "app-settings",
+                    "settings",
+                    tr("设置"),
+                    if on { BLUE } else { MUTED },
+                    cx,
+                    |s, w, c| s.show_top(TopMenu::Settings, w, c),
+                )
+                .when(on, |r| r.bg(palette::rgb(SELECT))),
+                false,
+            )
+            .flex_shrink_0()
+    }
+
+    pub(super) fn top_picker(&self, menu: TopMenu, cx: &mut Cx) -> Div {
+        let mut card = col()
+            .absolute()
+            .top(px(BAR_HEIGHT))
+            .w(px(212.))
+            .p(px(6.))
+            .gap(px(2.))
+            .rounded(px(10.))
+            .bg(palette::rgb(PANEL))
+            .border_1()
+            .border_color(palette::rgb(LINE))
+            .shadow_xl()
+            .on_mouse_down(MouseButton::Left, |_, _, c| c.stop_propagation())
+            .on_mouse_down(MouseButton::Right, |_, _, c| c.stop_propagation());
+        match menu {
+            TopMenu::More => {
+                let (title, icon) = nav_item(Tab::Messages);
+                card = card
+                    .left(self.nav_anchors.more.offset())
+                    .child(group_title(tr("开发工具")))
+                    .child(
+                        option(
+                            "nav-messages",
+                            title,
+                            icon,
+                            self.tab == Tab::Messages,
+                            cx,
+                            |s, w, c| s.navigate(Tab::Messages, w, c),
+                        )
+                        .when(self.messages.subscription.is_some(), |r| {
+                            r.child(dot(GREEN))
+                        }),
+                    )
+                    .child(
+                        option(
+                            "nav-learning",
+                            tr("学习中心"),
+                            "book-open",
+                            false,
+                            cx,
+                            Desk::open_learning,
+                        )
+                        .when(matches!(self.tab, Tab::Console | Tab::Data), |r| {
+                            r.child(muted("F1"))
+                        }),
+                    )
+                    .child(separator())
+                    .child(group_title(tr("运维管理")));
+                for tab in OPS {
+                    let (name, icon) = nav_item(tab);
+                    card = card.child(option(
+                        icon,
+                        name,
+                        icon,
+                        self.tab == tab,
+                        cx,
+                        move |s, w, c| s.navigate(tab, w, c),
+                    ));
+                }
+            }
+            TopMenu::Settings => {
+                use palette::Choice;
+                card = card
+                    .right(self.nav_anchors.settings.offset())
+                    .child(group_title(tr("外观主题")));
+                for choice in [Choice::System, Choice::Light, Choice::Dark] {
+                    card = card.child(option(
+                        choice.key(),
+                        choice.label(),
+                        choice.icon(),
+                        choice == self.theme,
+                        cx,
+                        move |s, w, c| s.change_theme(choice, w, c),
+                    ));
+                }
+                card = card.child(separator()).child(group_title(tr("界面语言")));
+                for (en, label) in [(false, "简体中文"), (true, "English")] {
+                    card = card.child(option(
+                        label,
+                        label,
+                        "languages",
+                        desk_core::i18n::is_english() == en,
+                        cx,
+                        move |s, w, c| {
+                            if desk_core::i18n::is_english() != en {
+                                s.switch_language(w, c);
+                            }
+                        },
+                    ));
+                }
+            }
+        }
+        div()
+            .absolute()
+            .inset_0()
+            .occlude()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|s, _, _, c| {
+                    s.top_menu = None;
+                    c.stop_propagation();
+                    c.notify();
+                }),
+            )
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|s, _, _, c| {
+                    s.top_menu = None;
+                    c.stop_propagation();
+                    c.notify();
+                }),
+            )
+            .child(card)
+    }
+
     pub(super) fn bar(&self, window: &Window, cx: &mut Cx) -> impl IntoElement {
-        let compact = window.viewport_size().width
-            < px(if self.active.as_ref().is_some_and(|p| p.production) {
-                1310.
-            } else {
-                1210.
-            });
-        let mut bar = row().flex_1().h_full().pr_3().pl(px(10.));
-        if self.active.is_none() || !compact {
-            bar = bar.child(
+        let production = self.active.as_ref().is_some_and(|p| p.production);
+        let compact = window.viewport_size().width < px(if production { 1110. } else { 1000. });
+        let mut bar = row()
+            .flex_1()
+            .h_full()
+            .pr_3()
+            .pl(px(10.))
+            .gap(px(3.))
+            .child(
                 row()
-                    .pr_3()
+                    .pr_2()
                     .flex_shrink_0()
                     .child(brand_mark(window.scale_factor())),
             );
-        }
         if self.tab != Tab::Home {
             let hint = if self.active.is_some() || self.connecting {
                 tr("返回首页，保持连接")
             } else {
                 tr("返回首页")
             };
-            bar = bar.child(
-                clickable("back-home", cx, |s, w, c| s.go_home(w, c))
-                    .h(px(29.))
-                    .px_2()
-                    .gap(px(6.))
-                    .rounded_md()
-                    .text_color(palette::rgb(MUTED))
-                    .hover(|r| r.bg(palette::rgb(CTRL)).text_color(palette::rgb(FG)))
-                    .child(glyph("house", 15., MUTED))
-                    .child(tr("首页"))
-                    .tooltip(move |w, c| Tooltip::new(hint).build(w, c)),
-            );
+            bar = bar.child(tool("back-home", "house", hint, MUTED, cx, Desk::go_home));
         }
         if let Some(p) = &self.active {
             bar = bar.child(divider().mx_2());
-            for (tab, title, icon) in [
-                (Tab::Data, tr("数据浏览"), "database"),
-                (Tab::Console, tr("控制台"), "square-terminal"),
-                (Tab::Messages, tr("消息"), "messages-square"),
-                (Tab::Monitor, tr("监控"), "activity"),
-                (Tab::Slow, tr("慢查询"), "clock-3"),
-                (Tab::Operations, tr("运维分析"), "chart-pie"),
-                (Tab::Journal, tr("操作记录"), "rotate-ccw-clock"),
-            ] {
-                let on = tab == self.tab;
-                let color = if on { BLUE } else { 0xb3bbca };
+            for tab in PRIMARY {
+                let (title, icon) = nav_item(tab);
+                let on = self.tab == tab;
+                let color = if on { BLUE } else { MUTED };
                 bar = bar.child(
-                    clickable(title, cx, move |s, w, c| {
-                        s.journal.check = None;
-                        s.tab = tab;
-                        if tab == Tab::Journal {
-                            s.load_history();
-                            w.focus(&s.focus, c);
-                        } else if tab == Tab::Messages {
-                            w.focus(&s.focus, c);
-                        } else if tab == Tab::Operations {
-                            s.open_ops(s.ops.page, w, c);
-                        } else if tab == Tab::Console {
-                            s.console_mode(s.console.multi, w, c);
-                        } else if tab == Tab::Slow {
-                            s.fetch_logs()
-                        } else if tab == Tab::Monitor && s.busy == 0 {
-                            s.send(Req::Tick(None));
-                        }
-                    })
-                    .h_full()
-                    .px(px(if compact { 4. } else { 8. }))
-                    .gap(px(7.))
-                    .text_color(palette::rgb(color))
-                    .relative()
-                    .hover(|r| r.bg(palette::rgb(CTRL)))
-                    .when(!compact, |r| r.child(glyph(icon, 15., color)))
-                    .child(title)
-                    .when(
-                        tab == Tab::Messages && self.messages.subscription.is_some(),
-                        |el| el.child(dot(GREEN)),
-                    )
-                    .when(on, |r| {
-                        r.child(
-                            div()
-                                .absolute()
-                                .bottom_0()
-                                .left(px(9.))
-                                .right(px(9.))
-                                .h(px(2.))
-                                .bg(palette::rgb(0x80a9ff))
-                                .rounded_t_md(),
-                        )
-                    }),
+                    clickable(icon, cx, move |s, w, c| s.navigate(tab, w, c))
+                        .h(px(30.))
+                        .px(px(9.))
+                        .gap(px(6.))
+                        .rounded_md()
+                        .text_color(palette::rgb(color))
+                        .when(on, |r| {
+                            r.bg(palette::rgb(SELECT)).font_weight(FontWeight::MEDIUM)
+                        })
+                        .when(!on, |r| r.hover(|s| s.bg(palette::rgb(CTRL))))
+                        .child(glyph(icon, 15., color))
+                        .when(!compact || on, |r| r.child(title))
+                        .when(compact && !on, |r| {
+                            r.tooltip(move |w, c| Tooltip::new(title).build(w, c))
+                        }),
                 );
             }
+            let extra = self.tab == Tab::Messages || OPS.contains(&self.tab);
+            let on = extra || self.top_menu == Some(TopMenu::More);
+            let color = if on { BLUE } else { MUTED };
+            let (name, icon) = nav_item(self.tab);
+            let more = clickable("nav-more", cx, |s, w, c| s.show_top(TopMenu::More, w, c))
+                .h(px(30.))
+                .px_2()
+                .gap(px(6.))
+                .rounded_md()
+                .text_color(palette::rgb(color))
+                .when(on, |r| r.bg(palette::rgb(SELECT)))
+                .when(!on, |r| r.hover(|s| s.bg(palette::rgb(CTRL))))
+                .when(extra, |r| r.child(glyph(icon, 15., color)))
+                .child(if extra { name } else { tr("更多") })
+                .when(self.messages.subscription.is_some(), |r| {
+                    r.child(dot(GREEN))
+                })
+                .child(glyph("chevron-down", 12., color));
+            bar = bar.child(self.nav_anchors.more.wrap(more, true).flex_shrink_0());
             let shortcut = if cfg!(target_os = "macos") {
                 "⌘ ⇧ K"
             } else {
@@ -154,28 +351,40 @@ impl Desk {
             bar = bar
                 .child(spacer())
                 .child(
-                    clickable("switch-connection", cx, |s, w, c| s.open_switcher(w, c))
-                        .flex_shrink(1.)
-                        .min_w_0()
-                        .max_w(px(if compact { 136. } else { 182. }))
-                        .h(px(28.))
-                        .px_2()
-                        .gap(px(7.))
-                        .rounded_md()
-                        .bg(palette::rgb(if self.connection_menu {
-                            SELECT
-                        } else {
-                            CTRL
-                        }))
-                        .hover(|r| r.bg(palette::rgb(HOVER)))
-                        .child(dot(GREEN))
-                        .child(label(preview(&p.name, 60)).text_size(px(12.)).truncate())
-                        .child(glyph("chevron-down", 12., MUTED))
-                        .when(!self.connection_menu, |r| {
-                            r.tooltip(move |w, c| Tooltip::new(tip.clone()).build(w, c))
-                        }),
+                    self.nav_anchors
+                        .connection
+                        .wrap(
+                            clickable("switch-connection", cx, |s, w, c| s.open_switcher(w, c))
+                                .flex_shrink(1.)
+                                .min_w_0()
+                                .max_w(px(if compact { 136. } else { 182. }))
+                                .h(px(28.))
+                                .px_2()
+                                .gap(px(7.))
+                                .rounded_md()
+                                .bg(palette::rgb(if self.connection_menu {
+                                    SELECT
+                                } else {
+                                    CTRL
+                                }))
+                                .hover(|r| r.bg(palette::rgb(HOVER)))
+                                .child(dot(GREEN))
+                                .child(label(preview(&p.name, 60)).text_size(px(12.)).truncate())
+                                .child(glyph("chevron-down", 12., MUTED))
+                                .when(!self.connection_menu, |r| {
+                                    r.tooltip(move |w, c| Tooltip::new(tip.clone()).build(w, c))
+                                }),
+                            false,
+                        )
+                        .flex_shrink(1.),
                 )
-                .child(div().ml_2().child(self.db_badge(p, cx)))
+                .child(
+                    self.nav_anchors
+                        .db
+                        .wrap(self.db_badge(p, cx), false)
+                        .ml_1()
+                        .flex_shrink_0(),
+                )
                 .when(p.production, |r| {
                     r.child(
                         clickable("lock", cx, |s, _, _| {
@@ -204,16 +413,7 @@ impl Desk {
                             tr("重新锁定")
                         }),
                     )
-                })
-                .child(divider().mx_3())
-                .child(tool(
-                    "disconnect",
-                    "power",
-                    tr("断开连接"),
-                    RED,
-                    cx,
-                    |s, w, c| s.intent(Intent::Disconnect, w, c),
-                ));
+                });
         } else {
             bar = bar.child(spacer());
         }
@@ -233,24 +433,9 @@ impl Desk {
                 )
                 .child(divider().mx_1());
         }
-        bar = bar.child(language_switch(cx));
-        let choice = self.theme;
-        bar = bar.child(
-            tool(
-                "theme",
-                choice.icon(),
-                tr("切换主题"),
-                if self.theme_menu { BLUE } else { MUTED },
-                cx,
-                |s, w, c| {
-                    w.focus(&s.focus, c);
-                    s.theme_menu = !s.theme_menu;
-                },
-            )
-            .ml_2(),
-        );
+        bar = bar.child(self.settings_button(cx).ml_1());
         TitleBar::new()
-            .h(px(52.))
+            .h(px(BAR_HEIGHT))
             .bg(palette::rgb(PANEL))
             .border_color(palette::rgb(EDGE))
             .child(bar)

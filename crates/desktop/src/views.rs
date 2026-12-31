@@ -17,7 +17,7 @@ mod messages_view;
 mod stream_view;
 pub(crate) use inspector::{DiffView as Inspector, Viewer};
 mod navigation;
-pub(crate) use navigation::display_key;
+pub(crate) use navigation::{NavAnchors, TopMenu, display_key};
 mod lookup;
 mod operations_view;
 mod panels;
@@ -1196,14 +1196,18 @@ impl Render for Desk {
                 }
             }))
             .capture_key_down(cx.listener(|s, event, w, c| s.key_shortcut(event, w, c)));
+        let root = if self.learn.visible() {
+            root.child(self.learning_view(window, cx))
+        } else {
+            root.child(self.bar(window, cx))
+                .child(self.panels(window.viewport_size().width, cx))
+                .child(self.footer(cx))
+        };
+        let root = root.when_some(self.top_menu, |r, m| r.child(self.top_picker(m, cx)));
         if self.learn.visible() {
-            return root.child(self.learning_view(window, cx));
+            return root;
         }
-        root.child(self.bar(window, cx))
-            .child(self.panels(window.viewport_size().width, cx))
-            .child(self.footer(cx))
-            .when(self.theme_menu, |r| r.child(self.theme_picker(cx)))
-            .when(self.refresh_menu, |r| r.child(self.refresh_options(cx)))
+        root.when(self.refresh_menu, |r| r.child(self.refresh_options(cx)))
             .when_some(self.quick.as_ref(), |r, q| r.child(self.quick_view(q, cx)))
             .when(self.connection_menu && self.active.is_some(), |r| {
                 r.child(self.connection_picker(cx))

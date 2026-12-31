@@ -13,7 +13,7 @@ impl Desk {
         }
         clickable("current-db", cx, |s, w, c| s.open_databases(w, c))
             .rounded_md()
-            .h(px(26.))
+            .h(px(29.))
             .px_2()
             .gap_1()
             .bg(palette::rgb(if self.db_picker.is_some() {
@@ -114,12 +114,8 @@ impl Desk {
         };
         let mut card = col()
             .absolute()
-            .right(px(if self.active.as_ref().is_some_and(|p| p.production) {
-                176.
-            } else {
-                84.
-            }))
-            .top(px(48.))
+            .right(self.nav_anchors.db.offset())
+            .top(px(super::navigation::BAR_HEIGHT))
             .w(px(244.))
             .p(px(6.))
             .gap(px(5.))

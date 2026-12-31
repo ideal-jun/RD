@@ -1,6 +1,6 @@
 use super::navigation::display_key;
 use super::*;
-use crate::{library::Section, palette::Choice};
+use crate::library::Section;
 use desk_core::i18n::tr;
 use desk_core::tf;
 
@@ -12,54 +12,6 @@ fn metadata(item: &Item) -> (&'static str, u32, String) {
     }
 }
 impl Desk {
-    pub(super) fn theme_picker(&self, cx: &mut Cx) -> Div {
-        let mut card = col()
-            .absolute()
-            .right(px(10.))
-            .top(px(47.))
-            .w(px(172.))
-            .p_1()
-            .gap_1()
-            .bg(palette::rgb(PANEL))
-            .rounded_lg()
-            .shadow_lg()
-            .border_1()
-            .border_color(palette::rgb(LINE))
-            .on_mouse_down(MouseButton::Left, |_, _, c| c.stop_propagation())
-            .child(muted(tr("外观主题")).ml_2().mt_1());
-        for choice in [Choice::Dark, Choice::Light, Choice::System] {
-            let on = choice == self.theme;
-            let tint = if on { BLUE } else { MUTED };
-            card = card.child(
-                clickable(choice.key(), cx, move |s, w, c| {
-                    s.change_theme(choice, w, c)
-                })
-                .h(px(33.))
-                .px_2()
-                .gap_2()
-                .rounded_md()
-                .when(on, |r| r.bg(palette::rgb(SELECT)))
-                .hover(|r| r.bg(palette::rgb(HOVER)))
-                .child(glyph(choice.icon(), 15., tint))
-                .child(choice.label())
-                .child(spacer())
-                .when(on, |r| r.child(glyph("check", 14., BLUE))),
-            );
-        }
-        div()
-            .absolute()
-            .inset_0()
-            .occlude()
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|s, _, _, c| {
-                    s.theme_menu = false;
-                    c.stop_propagation();
-                    c.notify();
-                }),
-            )
-            .child(card)
-    }
     pub(super) fn open_section(
         &mut self,
         section: Section,

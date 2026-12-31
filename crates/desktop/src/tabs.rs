@@ -268,6 +268,15 @@ impl Desk {
         } else {
             mods.control
         };
+        if self.top_menu.is_some() {
+            if key == "escape" {
+                self.top_menu = None;
+                cx.stop_propagation();
+                w.prevent_default();
+                cx.notify();
+            }
+            return;
+        }
         if self.learn.visible() {
             self.learning_key(event, w, cx);
             return;
@@ -300,11 +309,6 @@ impl Desk {
                 return;
             }
             self.dismiss_switcher(w, cx);
-        } else if self.theme_menu {
-            if key != "escape" {
-                return;
-            }
-            self.theme_menu = false;
         } else if self.inspector.is_some() {
             if key != "escape" {
                 return;

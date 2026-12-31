@@ -91,7 +91,7 @@ impl Desk {
         self.cancel_observation();
         self.completion = None;
         self.popup = None;
-        self.theme_menu = false;
+        self.top_menu = None;
         self.connection_menu = false;
         true
     }
@@ -126,7 +126,7 @@ impl Desk {
         }
     }
     fn restore(&mut self, w: &mut Window, c: &mut Cx) {
-        self.theme_menu = false;
+        self.top_menu = None;
         self.connection_menu = false;
         w.focus(&self.focus, c);
         if self.active.is_none() && !self.connecting {
@@ -235,7 +235,7 @@ impl Desk {
         self.tab = Tab::Home;
         self.connections = Default::default();
         self.connection_menu = false;
-        self.theme_menu = false;
+        self.top_menu = None;
         self.settings = form::Form::new(Profile::local(), Secrets::default(), w, c);
         if from_form {
             self.clear_unmatched_filter(w, c);

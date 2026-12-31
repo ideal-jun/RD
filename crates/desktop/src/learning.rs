@@ -215,7 +215,7 @@ impl Desk {
         }
         self.learn.back = Some(w.focused(c).unwrap_or_else(|| self.focus.clone()));
         self.completion = None;
-        self.theme_menu = false;
+        self.top_menu = None;
         self.connection_menu = false;
         if let Some(doc) = doc {
             self.learn.filter = 0;

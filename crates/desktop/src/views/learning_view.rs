@@ -54,7 +54,9 @@ impl Desk {
             .gap_3()
             .child(brand_mark(window.scale_factor()))
             .child(divider())
-            .child(muted(tr("学习中心")).text_size(px(13.)).mr_3());
+            .when(window.viewport_size().width >= px(1020.), |r| {
+                r.child(muted(tr("学习中心")).text_size(px(13.)).mr_3())
+            });
         for (title, icon, selected) in [
             (tr("命令大全"), "book-open", lab.is_none()),
             (tr("场景练习"), "flask-conical", lab.is_some()),
@@ -82,7 +84,6 @@ impl Desk {
         }
         bar = bar
             .child(spacer())
-            .child(super::navigation::language_switch(cx))
             .child(
                 row()
                     .gap_1()
@@ -99,9 +100,10 @@ impl Desk {
                         tr("返回工作区")
                     })
                     .tooltip(|w, c| Tooltip::new(tr("返回 · F1")).build(w, c)),
-            );
+            )
+            .child(self.settings_button(cx));
         let title = TitleBar::new()
-            .h(px(52.))
+            .h(px(super::navigation::BAR_HEIGHT))
             .bg(palette::rgb(PANEL))
             .border_color(palette::rgb(EDGE))
             .child(bar);

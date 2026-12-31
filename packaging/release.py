@@ -22,13 +22,15 @@ def version():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("target", choices=[*FILES, "verify"])
+    parser.add_argument("target", choices=[*FILES, "verify", "check"])
     parser.add_argument("--tag", default=version())
     parser.add_argument("--output", type=Path, default=ROOT / "dist" / version())
     parser.add_argument("--portable-only", action="store_true", help="Windows ZIP without setup")
     args = parser.parse_args()
     if args.tag != version():
         parser.error("Tag must match Cargo.toml " + version())
+    if args.target == "check":
+        return
     out = args.output
     out.mkdir(parents=True, exist_ok=True)
     expected = set()

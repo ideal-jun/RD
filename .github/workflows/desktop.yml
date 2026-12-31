@@ -7,7 +7,31 @@ on:
 permissions:
   contents: read
 jobs:
+  preflight:
+    runs-on: ubuntu-24.04
+    outputs:
+      build: ${{ steps.check.outputs.build }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            python3 packaging/release.py check --tag "$TAG"
+            # A manually published release can itself create the tag.
+            if gh release view "$TAG" --json url; then
+              echo "Release already exists, leaving it untouched."
+              exit 0
+            fi
+          fi
+          echo "build=true" >> "$GITHUB_OUTPUT"
   desktop:
+    needs: preflight
+    if: needs.preflight.outputs.build == 'true'
     timeout-minutes: 90
     strategy:
       fail-fast: false

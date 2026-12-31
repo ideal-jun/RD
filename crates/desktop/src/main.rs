@@ -305,6 +305,7 @@ struct Workspace {
     confirm: Option<Confirm>,
     pending: Option<Change>,
     completion: Option<completion::Completion>,
+    expanded_server: Option<String>,
     history: HashMap<String, VecDeque<Metrics>>,
     logs: Vec<SlowEntry>,
     logs_loading: bool,
@@ -395,6 +396,7 @@ impl Workspace {
             confirm: None,
             pending: None,
             completion: None,
+            expanded_server: None,
             history: HashMap::new(),
             logs: vec![],
             logs_loading: false,
@@ -895,6 +897,7 @@ impl Desk {
                     self.tab = Tab::Data;
                 }
                 self.note(tr("连接成功"));
+                self.expanded_server = None;
                 self.history.clear();
                 self.refresh_keys();
                 self.warning = msg;
@@ -950,6 +953,7 @@ impl Desk {
                 self.connecting = true;
                 self.confirm = None;
                 self.pending = None;
+                self.expanded_server = None;
                 self.history.clear();
                 self.busy = 1;
                 self.fail(s)

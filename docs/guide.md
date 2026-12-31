@@ -12,6 +12,28 @@ Rust 与 GPUI 编写的 Redis 桌面客户端，下文按最新源码构建的�
 - 「更多」中的「开发工具」包含消息管理和学习中心，「运维管理」包含慢查询、运维分析和操作记录。点击左侧「更多」可再次展开菜单。学习中心使用独立的离线页面，按 F1 可返回。
 - 点击工作区左下角的齿轮（首页、连接表单和学习中心在右上角）选择外观主题和界面语言。按 Esc 或点击菜单外部可收起菜单。
 
+## Redis 兼容性
+
+当前源码版最低支持 Redis 5.0。Redis 5 使用密码认证，用户名留空。Redis 6 及以上可使用 ACL 用户名。控制台按输入执行命令，不会改写命令语法。
+
+连接时，RD 对每个数据节点分别查询 `INFO server` 和 `COMMAND INFO`。在「监控」页点击节点版本号，✓ 表示服务器提供该命令，× 表示未提供，? 表示无法探测。命令存在仍需账号授权。探测受限时仍可连接，依赖版本或权限的操作可能不可用。调整服务端配置或模块后请重新连接。
+
+| 功能 | 版本差异及处理 |
+|---|---|
+| String 编辑 | Redis 5 使用 Lua 原子读取剩余 TTL 并有条件地更新，需允许 `EVAL`、`PTTL` 和 `SET`。Redis 6 起使用 [SET KEEPTTL](https://redis.io/docs/latest/commands/set/)。 |
+| 同实例复制 | Redis 5 和 6.0 使用 `EVAL`、`DUMP`、`PTTL`、`EXISTS` 和 `RESTORE`，跨库还需 `SELECT`。Redis 6.2 起使用 [COPY](https://redis.io/docs/latest/commands/copy/)。目标已存在时保留原值。原生命令被拒绝时不会改用脚本重试。 |
+| 操作记录 | 缺少 [PEXPIRETIME](https://redis.io/docs/latest/commands/pexpiretime/) 的旧版只保留摘要。Redis 7.0 起符合快照条件的写入可核对和恢复。 |
+| Hash 字段 | 普通字段可编辑。Redis 7.4 支持独立字段 TTL，但无法在更新时保留它。RD 会阻止此类单字段或批量修改。Redis 8.0 起通过 [HSETEX](https://redis.io/docs/latest/commands/hsetex/) 保留原 TTL。 |
+| Stream 消费 | Redis 5 起可查看待确认消息、确认和改派。缺少 Lag 时显示「—」，不将未知值视作零。 |
+| JSON | 需要目标服务提供相应 JSON 命令。跨实例复制还取决于目标的序列化格式及模块版本。 |
+
+[多版本工作流](../.github/workflows/redis-compat.yml) 对每个版本启动独立的本地测试实例。要复测特定版本，将对应的 `redis-server` 放到 PATH 首位，执行以下命令。第一条命令中的版本号应与实际二进制一致。
+
+```sh
+RD_REDIS_VERSION=5.0.0 cargo test --locked -p desk-redis-client --test standalone compatibility -- --ignored --exact
+cargo test --locked -p desk-session --test messages --test transfer -- --ignored
+```
+
 ## 在 Mac 上试用
 
 本地构建的 `dist/RD.app` 可直接打开。也可挂载 `dist/RD-x86_64.dmg`，将应用拖到「应用程序」文件夹。当前产物采用本地临时签名，未做 Apple 公证。它只包含客户端，使用自己的数据库时需要一个可访问的 Redis 实例。
@@ -340,7 +362,7 @@ HGET customer:137 name
 
 右击 Key 或标签页可复制名称、重命名、选择「复制 Key 到…」、管理 TTL 或删除。重命名保留标签与草稿。同库复制需填写不同的名称，副本在新标签中打开。跨库复制时输入同一实例的目标 DB，可点击「沿用原名」或指定新名称。复制保留服务器上的值和 TTL，不包含本地草稿，不覆盖同名项。已打开的同目标工作区切回时会刷新列表，若存在待提交的搜索或勾选则提示手动刷新。
 
-同实例复制要求服务器支持并允许执行 `COPY`。单实例和 Sentinel 可选其他 DB，Cluster 仅支持同库同槽，例如 `cart:{42}:active` 与 `cart:{42}:copy`。不同 Redis 实例间可使用「跨实例复制」或导出、导入。删除会显示连接、库和目标名称，确认后执行。
+同实例复制优先使用 `COPY`，Redis 5.0 和 6.0 使用[兼容脚本](#redis-兼容性)。单实例和 Sentinel 可选其他 DB，Cluster 仅支持同库同槽，例如 `cart:{42}:active` 与 `cart:{42}:copy`。不同 Redis 实例间可使用「跨实例复制」或导出、导入。删除会显示连接、库和目标名称，确认后执行。
 
 右击目录可带前缀新建、复制完整前缀、只看此目录、展开所有子目录或折叠此目录。「只看此目录」会转义前缀中的模式匹配字符，填入搜索框并执行搜索。清空搜索框后按回车可返回全部 Key。单独展开或折叠某个目录会影响随后加载的子目录，其他目录保持原状。
 

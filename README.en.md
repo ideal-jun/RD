@@ -16,6 +16,8 @@ Browse keys, edit data, debug messages, and monitor Redis in one window. Each co
 
 RD defaults to Simplified Chinese. Open the gear menu at the top right. In builds from the latest source, the workspace gear is at the bottom left. Under **Language** (界面语言), select **English** or **简体中文**. RD remembers your choice.
 
+**Builds from the latest source support Redis 5.0 and later.** Click a node’s version in Monitor to inspect command availability. Redis 5 string updates and pre-6.2 copies require scripting. Recovery snapshots require Redis 7.0 or later. Editing expiring hash fields requires Redis 8.0 or later to retain their TTL.
+
 ![RD workspace with a directory tree on the left and an editable Redis hash on the right](docs/screenshots/editor.jpg)
 
 ## Download v1.1.0

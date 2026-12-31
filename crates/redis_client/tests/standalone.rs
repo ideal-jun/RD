@@ -16,11 +16,9 @@ impl Drop for Server {
 }
 
 // Launch a new loopback-only server with no persistence. Never use an existing user's DB.
-#[test]
-#[ignore = "requires redis-server on PATH"]
-fn roundtrip() -> Result<()> {
+fn start_server() -> Result<(Server, Profile, Secrets)> {
     let port = TcpListener::bind("127.0.0.1:0")?.local_addr()?.port();
-    let _server = Server(
+    let server = Server(
         Command::new("redis-server")
             .args([
                 "--bind",
@@ -47,6 +45,178 @@ fn roundtrip() -> Result<()> {
         password: "ephemeral-fixture".into(),
         ..Default::default()
     };
+    Ok((server, p, s))
+}
+
+#[test]
+#[ignore = "requires redis-server on PATH"]
+fn compatibility() -> Result<()> {
+    let (_server, p, s) = start_server()?;
+    tokio::runtime::Runtime::new()?.block_on(check_compatibility(p, s))
+}
+
+async fn check_compatibility(p: Profile, s: Secrets) -> Result<()> {
+    use desk_redis_client::WriteTrace;
+    let mut attempts = 0;
+    let mut a = loop {
+        match Client::open(p.clone(), s.clone()).await {
+            Ok(client) => break client,
+            Err(_) if attempts < 60 => tokio::time::sleep(Duration::from_millis(50)).await,
+            Err(e) => return Err(e),
+        }
+        attempts += 1;
+    };
+    let caps = a.capabilities(b"key")?.clone();
+    eprintln!("{caps:?}");
+    if let Ok(version) = std::env::var("RD_REDIS_VERSION") {
+        assert_eq!(caps.version.as_ref(), Some(&version));
+    }
+    assert_eq!(caps.at_least(5, 0), Some(true));
+    assert_eq!(caps.copy, caps.at_least(6, 2));
+    assert_eq!(caps.pexpiretime, caps.at_least(7, 0));
+    assert_eq!(caps.hpttl, caps.at_least(7, 4));
+    assert_eq!(caps.hsetex, caps.at_least(8, 0));
+    assert_eq!(a.metrics().await[0].capabilities.version, caps.version);
+    assert_eq!(caps.eval, Some(true));
+    assert!(matches!(
+        a.select_database(1).await?,
+        desk_redis_client::Selection::Applied
+    ));
+    assert!(matches!(
+        a.select_database(0).await?,
+        desk_redis_client::Selection::Applied
+    ));
+    if caps.json_set == Some(false) {
+        let mut json = Change::for_key(b"nojson".to_vec(), "json".into(), Action::Create);
+        json.text = "{}".into();
+        assert!(
+            a.save(&json)
+                .await
+                .err()
+                .unwrap()
+                .to_string()
+                .contains("JSON.SET")
+        );
+        assert_eq!(a.pttl(b"nojson").await?, -2);
+    }
+    check_field_ttl(&mut a).await?;
+    let other = Client::open(p.clone(), s.clone()).await?;
+    for ttl in [Some(180), None] {
+        let key = format!("compat:{}", ttl.unwrap_or(0)).into_bytes();
+        let mut edit = Change::for_key(key.clone(), "string".into(), Action::Create);
+        edit.ttl = ttl;
+        edit.text = "old".into();
+        a.save(&edit).await?;
+        let before = a.pttl(&key).await?;
+        edit.action = Action::Update;
+        edit.original = Some("old".into());
+        edit.text = "修改后".into();
+        edit.ttl = None;
+        let mut trace = WriteTrace::default();
+        assert!(matches!(
+            a.tracked_save(&edit, &mut trace).await?,
+            Saved::Done
+        ));
+        assert_eq!(trace.snapshot.is_some(), caps.pexpiretime.unwrap());
+        if trace.snapshot.is_none() {
+            assert!(trace.reason.contains("PEXPIRETIME"));
+        }
+        let after = a.pttl(&key).await?;
+        if ttl.is_some() {
+            assert!((before - 5000..=before).contains(&after));
+        } else {
+            assert_eq!(after, -1);
+        }
+        assert!(matches!(a.save(&edit).await?, Saved::Changed(_)));
+        assert_eq!(
+            a.document(key, 0, String::new()).await?.rows[0].text,
+            "修改后"
+        );
+    }
+    assert_eq!(a.scan("compat:*", Scan::default()).await?.keys.len(), 2);
+    check_key_ops(&mut a).await?;
+    check_copy(&mut a, &p, &s).await?;
+    check_multi_create(&mut a).await?;
+    check_multi_append(&mut a, &other).await?;
+    check_grid(&mut a, &other).await?;
+    check_bulk(&mut a).await?;
+    if caps.at_least(6, 0) == Some(true) {
+        let args = "ACL SETUSER limited on >limited ~* +ping +type +getrange +strlen +ttl +pttl \
+            +watch +multi +exec +eval +dump +restore +exists"
+            .split_whitespace()
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        a.console(&args).await?;
+        let mut limited = Client::open(
+            Profile {
+                user: "limited".into(),
+                ..p
+            },
+            Secrets {
+                password: "limited".into(),
+                ..Default::default()
+            },
+        )
+        .await?;
+        let caps = limited.capabilities(b"compat:0")?;
+        assert!(caps.version.is_none() && caps.copy.is_none());
+        assert_eq!(limited.pttl(b"compat:0").await?, -1);
+        // Never retry a denied COPY via EVAL even when the probe was denied.
+        let clone = Change::for_key(
+            b"compat:0".to_vec(),
+            "string".into(),
+            Action::CloneKey("forbidden".into()),
+        );
+        assert!(limited.save(&clone).await.is_err());
+        assert_eq!(a.pttl(b"forbidden").await?, -2);
+    }
+    Ok(())
+}
+
+async fn check_field_ttl(a: &mut Client) -> Result<()> {
+    let caps = a.capabilities(b"hash-ttl")?.clone();
+    let run = |line: &str| {
+        line.split_whitespace()
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    a.console(&run("HSET hash-ttl field before")).await?;
+    let mut hash = Change::for_key(b"hash-ttl".to_vec(), "hash".into(), Action::Update);
+    hash.field = "field".into();
+    hash.original = Some("before".into());
+    hash.text = "after".into();
+    if caps.hpttl == Some(true) {
+        a.console(&run("HPEXPIRE hash-ttl 120000 FIELDS 1 field"))
+            .await?;
+    }
+    let result = a.save(&hash).await;
+    if caps.hpttl == Some(true) && caps.hsetex == Some(false) {
+        assert!(result.err().unwrap().to_string().contains("HSETEX"));
+        assert_eq!(
+            a.document(hash.key, 0, String::new()).await?.rows[0].text,
+            "before"
+        );
+    } else {
+        assert!(matches!(result?, Saved::Done));
+        assert_eq!(
+            a.document(hash.key, 0, String::new()).await?.rows[0].text,
+            "after"
+        );
+    }
+    if caps.hpttl == Some(true) {
+        let ttl = a.console(&run("HPTTL hash-ttl FIELDS 1 field")).await?;
+        assert!(
+            ttl.split_whitespace().last().unwrap().parse::<i64>()? > 0,
+            "{ttl}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires redis-server on PATH"]
+fn roundtrip() -> Result<()> {
+    let (_server, p, s) = start_server()?;
     tokio::runtime::Runtime::new()?.block_on(async {
         let mut client = None;
         for _ in 0..60 {

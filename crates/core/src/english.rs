@@ -1,5 +1,9 @@
 // Only application-owned strings are looked up. Formatted text uses tf! at the call site.
 pub(super) static TEXT: &[(&str, &str)] = &[
+    (
+        "服务器不支持 PEXPIRETIME（Redis 7.0+），仅记录摘要",
+        "PEXPIRETIME unavailable (Redis 7.0+). Summary only.",
+    ),
     ("数据", "Data"),
     ("新建", "New"),
     ("最近", "Recent"),

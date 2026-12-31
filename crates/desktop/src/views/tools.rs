@@ -86,7 +86,7 @@ impl Desk {
             Tab::Console => self.console(cx),
             Tab::Slow => self.slow(cx),
             Tab::Operations => self.operations_view(cx),
-            Tab::Monitor => self.monitor(),
+            Tab::Monitor => self.monitor(cx),
             Tab::Messages => self.message_view(cx),
             Tab::Journal => self.journal_view(cx),
         }
@@ -803,7 +803,7 @@ impl Desk {
                 .child(list),
         )
     }
-    fn monitor(&self) -> Div {
+    fn monitor(&self, cx: &mut Cx) -> Div {
         let mut nodes = col()
             .id(("charts", self.uid as usize))
             .flex_1()
@@ -817,15 +817,73 @@ impl Desk {
         for name in names {
             let h = &self.history[name];
             let Some(last) = h.back() else { continue };
+            let caps = &last.capabilities;
+            let label = caps
+                .version
+                .as_ref()
+                .map(|v| format!("Redis {v}"))
+                .unwrap_or_else(|| tf!("版本未知", "Version unknown"));
+            let expanded = self.expanded_server.as_ref() == Some(name);
+            let addr = name.clone();
             nodes = nodes.child(
                 row()
                     .gap_2()
                     .flex_shrink_0()
                     .child(glyph("server", 15., MUTED))
                     .child(mono(name).text_size(px(12.)))
+                    .child(
+                        clickable(format!("server-version-{name}"), cx, move |s, _, _| {
+                            s.expanded_server = (!expanded).then(|| addr.clone());
+                        })
+                        .gap_1()
+                        .px_1()
+                        .rounded_md()
+                        .hover(|r| r.bg(palette::rgb(HOVER)))
+                        .child(muted(label))
+                        .child(glyph(
+                            if expanded {
+                                "chevron-up"
+                            } else {
+                                "chevron-down"
+                            },
+                            13.,
+                            MUTED,
+                        )),
+                    )
                     .child(spacer())
                     .child(muted(tf!("{} 个采样点", "{} samples", h.len()))),
             );
+            if expanded {
+                let commands = [
+                    ("COPY", caps.copy),
+                    ("PEXPIRETIME", caps.pexpiretime),
+                    ("HPTTL", caps.hpttl),
+                    ("HSETEX", caps.hsetex),
+                    ("JSON.SET", caps.json_set),
+                    ("EVAL", caps.eval),
+                    ("DUMP", caps.dump),
+                    ("RESTORE", caps.restore),
+                ];
+                let legend = tf!(
+                    "服务器命令 · ✓ 支持   × 不支持   ? 未知（执行权限另计）",
+                    "Server commands · ✓ Available   × Unavailable   ? Unknown (permissions may vary)"
+                );
+                let items = commands.into_iter().map(|(command, state)| {
+                    let (symbol, color) = match state {
+                        Some(true) => ("✓", GREEN),
+                        Some(false) => ("×", MUTED),
+                        None => ("?", AMBER),
+                    };
+                    badge(format!("{symbol} {command}"), color)
+                });
+                nodes = nodes.child(
+                    col()
+                        .flex_shrink_0()
+                        .gap_2()
+                        .child(muted(legend))
+                        .child(row().flex_wrap().gap_2().children(items)),
+                );
+            }
             if !last.error.is_empty() {
                 nodes = nodes.child(muted(&last.error).text_color(palette::rgb(RED)));
                 continue;

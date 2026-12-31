@@ -125,9 +125,106 @@ fn validate_patch(rows: &[HashEdit]) -> Result<()> {
     Ok(())
 }
 
+// Redis 5 lacks SET KEEPTTL. Keep the TTL read and conditional write in
+// one script inside WATCH/MULTI. Never resurrect an expired key or retry a write.
+const UPDATE_STRING_5: &str = r#"
+redis.replicate_commands()
+local ttl = redis.call('PTTL', KEYS[1])
+if ttl == -2 or ttl == 0 then return false end
+if ttl == -1 then return redis.call('SET', KEYS[1], ARGV[1], 'XX') end
+return redis.call('SET', KEYS[1], ARGV[1], 'XX', 'PX', ttl)
+"#;
+
+// SELECT is local to the script. RESTORE without REPLACE protects the
+// destination, including when the two logical databases share a key name.
+const COPY_LEGACY: &str = r#"
+redis.replicate_commands()
+local data = redis.call('DUMP',KEYS[1])
+if not data then return -1 end
+local ttl = redis.call('PTTL',KEYS[1])
+if ttl == -2 or ttl == 0 then return -1 end
+if ARGV[1] ~= '' then redis.call('SELECT',ARGV[1]) end
+if redis.call('EXISTS',KEYS[2]) == 1 then return 0 end
+redis.call('RESTORE',KEYS[2],math.max(0,ttl),data)
+return 1
+"#;
+
+fn queue_copy(
+    pipe: &mut redis::Pipeline,
+    caps: &Capabilities,
+    key: &[u8],
+    target: &[u8],
+    db: Option<u32>,
+) -> Result<()> {
+    if caps.at_least(6, 2) == Some(false) && caps.copy != Some(true) {
+        ensure!(
+            ![caps.eval, caps.dump, caps.restore].contains(&Some(false)),
+            tf!(
+                "旧版复制需要 EVAL、DUMP 和 RESTORE，未执行复制",
+                "Legacy copy requires EVAL, DUMP and RESTORE. Nothing copied."
+            )
+        );
+        pipe.cmd("EVAL")
+            .arg(COPY_LEGACY)
+            .arg(2)
+            .arg(key)
+            .arg(target)
+            .arg(db.map(|d| d.to_string()).unwrap_or_default());
+    } else {
+        ensure!(
+            caps.copy != Some(false),
+            tf!(
+                "服务器未提供 COPY，未执行复制",
+                "COPY unavailable on server. Nothing copied."
+            )
+        );
+        pipe.cmd("COPY").arg(key).arg(target);
+        if let Some(db) = db {
+            pipe.arg("DB").arg(db);
+        }
+    }
+    Ok(())
+}
+
+async fn preserve_fields(
+    c: &mut Conn,
+    caps: &Capabilities,
+    key: &[u8],
+    names: &[&str],
+) -> Result<bool> {
+    if caps.hpttl != Some(true) && caps.at_least(7, 4) == Some(false) {
+        return Ok(false);
+    }
+    let ttls = cmd("HPTTL")
+        .arg(key)
+        .arg("FIELDS")
+        .arg(names.len())
+        .arg(names)
+        .query_async::<Vec<i64>>(c)
+        .await
+        .context(tf!(
+            "无法检查字段过期时间，已取消保存",
+            "Cannot check field expiry. Save canceled."
+        ))?;
+    ensure!(
+        ttls.len() == names.len(),
+        tr("未能读取全部字段，已取消保存")
+    );
+    let keep = ttls.iter().any(|ttl| *ttl >= 0);
+    ensure!(
+        !keep || caps.hsetex.or_else(|| caps.at_least(8, 0)) != Some(false),
+        tf!(
+            "保留字段过期时间需要 HSETEX（Redis 8.0+），未修改数据",
+            "Keeping field expiry requires HSETEX (Redis 8.0+). No changes made."
+        )
+    );
+    Ok(keep)
+}
+
 // One watched read of the entire write set, followed by one HSET/HSETEX.
 // A conflict on any row leaves every field untouched, including new ones.
 async fn queue_hash_patch(
+    caps: &Capabilities,
     c: &mut Conn,
     pipe: &mut redis::Pipeline,
     key: &[u8],
@@ -157,25 +254,8 @@ async fn queue_hash_patch(
     if !conflicts.is_empty() {
         return Ok(conflicts);
     }
-    let keep = if rows.iter().any(|r| r.original.is_some()) {
-        match cmd("HPTTL")
-            .arg(key)
-            .arg("FIELDS")
-            .arg(rows.len())
-            .arg(&names)
-            .query_async::<Vec<i64>>(c)
-            .await
-        {
-            Ok(ttls) => ttls.into_iter().any(|ttl| ttl >= 0),
-            Err(e) if e.to_string().contains("unknown command") => false,
-            Err(e) => bail!(tf!(
-                "无法检查字段过期时间，已取消保存 · {e}",
-                "Cannot check field expiry. Save canceled · {e}"
-            )),
-        }
-    } else {
-        false
-    };
+    let keep =
+        rows.iter().any(|r| r.original.is_some()) && preserve_fields(c, caps, key, &names).await?;
     if keep {
         pipe.cmd("HSETEX")
             .arg(key)
@@ -837,6 +917,7 @@ impl Client {
         mut trace: Option<&mut WriteTrace>,
     ) -> Result<Saved> {
         let key = &m.key;
+        let caps = self.capabilities(key)?;
         cmd("WATCH").arg(key).query_async::<()>(c).await?;
         let ty = kind(&cmd("TYPE").arg(key).query_async::<String>(c).await?);
         let create = m.action.is_create();
@@ -903,7 +984,7 @@ impl Client {
         let t = &m.text;
         match m.action {
             Action::PatchHash(ref rows) => {
-                let conflicts = queue_hash_patch(c, &mut pipe, key, rows).await?;
+                let conflicts = queue_hash_patch(caps, c, &mut pipe, key, rows).await?;
                 if !conflicts.is_empty() {
                     return Ok(Saved::HashConflicts(conflicts));
                 }
@@ -934,7 +1015,7 @@ impl Client {
                 );
                 // COPY keeps the absolute expiry and never changes the selected DB.
                 // Without REPLACE a concurrent destination write wins.
-                pipe.cmd("COPY").arg(key).arg(target).arg("DB").arg(db);
+                queue_copy(&mut pipe, caps, key, target, Some(db))?;
             }
             Action::RenameKey(ref target) | Action::CloneKey(ref target) => {
                 ensure!(
@@ -949,13 +1030,11 @@ impl Client {
                         "Cluster requires both keys in one slot. Use the same {{tag}}."
                     )
                 );
-                let command = if matches!(m.action, Action::RenameKey(_)) {
-                    "RENAMENX"
+                if matches!(m.action, Action::RenameKey(_)) {
+                    pipe.cmd("RENAMENX").arg(key).arg(target);
                 } else {
-                    "COPY"
-                };
-                // Never use REPLACE. The server checks the destination atomically.
-                pipe.cmd(command).arg(key).arg(target);
+                    queue_copy(&mut pipe, caps, key, target.as_bytes(), None)?;
+                }
             }
             Action::Expire(ref expiry) => {
                 match expiry {
@@ -1019,14 +1098,29 @@ impl Client {
             }
             _ => match m.kind.as_str() {
                 "string" => {
-                    pipe.cmd("SET").arg(key).arg(t);
                     if create {
-                        pipe.arg("NX");
+                        pipe.cmd("SET").arg(key).arg(t).arg("NX");
+                    } else if caps.at_least(6, 0) == Some(false) {
+                        ensure!(
+                            caps.eval != Some(false),
+                            tf!(
+                                "Redis 5 保留 TTL 需要 EVAL，未修改数据",
+                                "Keeping TTL on Redis 5 requires EVAL. No changes made."
+                            )
+                        );
+                        pipe.cmd("EVAL").arg(UPDATE_STRING_5).arg(1).arg(key).arg(t);
                     } else {
-                        pipe.arg("XX").arg("KEEPTTL");
+                        pipe.cmd("SET").arg(key).arg(t).arg("XX").arg("KEEPTTL");
                     }
                 }
                 "json" => {
+                    ensure!(
+                        caps.json_set != Some(false),
+                        tf!(
+                            "服务器未提供 JSON.SET，请检查 JSON 模块",
+                            "JSON.SET unavailable. Check the JSON module."
+                        )
+                    );
                     let _: serde_json::Value = serde_json::from_str(t)?;
                     let path = json_path(f);
                     ensure!(
@@ -1038,35 +1132,18 @@ impl Client {
                     pipe.cmd("JSON.SET").arg(key).arg(path).arg(t);
                 }
                 "hash" => {
-                    if !create && m.action == Action::Update {
-                        let ttl = cmd("HPTTL")
+                    if !create
+                        && m.action == Action::Update
+                        && preserve_fields(c, caps, key, &[f.as_str()]).await?
+                    {
+                        pipe.cmd("HSETEX")
                             .arg(key)
+                            .arg("FXX")
+                            .arg("KEEPTTL")
                             .arg("FIELDS")
                             .arg(1)
                             .arg(f)
-                            .query_async::<Vec<i64>>(c)
-                            .await;
-                        match ttl {
-                            Ok(values) if values.first().is_some_and(|x| *x >= 0) => {
-                                pipe.cmd("HSETEX")
-                                    .arg(key)
-                                    .arg("FXX")
-                                    .arg("KEEPTTL")
-                                    .arg("FIELDS")
-                                    .arg(1)
-                                    .arg(f)
-                                    .arg(t);
-                            }
-                            Err(e) if !e.to_string().contains("unknown command") => {
-                                bail!(tf!(
-                                    "无法检查字段过期时间，已取消保存 · {e}",
-                                    "Cannot check field expiry. Save canceled · {e}"
-                                ))
-                            }
-                            _ => {
-                                pipe.cmd("HSET").arg(key).arg(f).arg(t);
-                            }
-                        }
+                            .arg(t);
                     } else {
                         pipe.cmd("HSET").arg(key).arg(f).arg(t);
                     }
@@ -1100,7 +1177,11 @@ impl Client {
             }
         }
         if let Some(t) = trace.as_deref_mut() {
-            t.capture(c, m, &ty, self.p.db).await;
+            if caps.pexpiretime.or_else(|| caps.at_least(7, 0)) == Some(false) {
+                t.reason = tr("服务器不支持 PEXPIRETIME（Redis 7.0+），仅记录摘要");
+            } else {
+                t.capture(c, m, &ty, self.p.db).await;
+            }
             if t.snapshot.is_some() {
                 pipe.cmd("DUMP").arg(key).cmd("PEXPIRETIME").arg(key);
             }
@@ -1119,6 +1200,17 @@ impl Client {
         };
         if let Some(t) = trace {
             t.complete(&mut reply);
+        }
+        if m.kind == "string"
+            && m.action == Action::Update
+            && matches!(reply.first(), Some(Value::Nil))
+        {
+            return Ok(Saved::Missing);
+        }
+        if matches!(m.action, Action::CopyToDb(..) | Action::CloneKey(_))
+            && matches!(reply.first(), Some(Value::Int(-1)))
+        {
+            return Ok(Saved::Missing);
         }
         if m.action == Action::Remove {
             ensure!(

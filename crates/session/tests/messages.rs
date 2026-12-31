@@ -203,7 +203,9 @@ fn stream_settlement_guards_owner_db_idle_and_production() -> Result<()> {
     assert_eq!(n?, 2);
     // A second delivery to the same owner must invalidate an old ACK too.
     m.entries = initial.entries[2..4].to_vec();
-    a.cmd("XCLAIM jobs g lin 0 4-0")?;
+    // Redis 5.0.0 does not increment the delivery count on XCLAIM.
+    // Re-read the pending entry as the same consumer to trigger real redelivery.
+    a.cmd("XREADGROUP GROUP g lin COUNT 1 STREAMS jobs 3-0")?;
     assert!(matches!(
         a.ask(R::Settle(m.clone(), true))?,
         Event::Settled(Err(_))

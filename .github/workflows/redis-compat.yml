@@ -1,0 +1,52 @@
+name: Redis compatibility
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*.*.*']
+permissions:
+  contents: read
+jobs:
+  compatibility:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - version: "5.0.0"
+            sha256: "70c98b2d0640b2b73c9d8adb4df63bcb62bad34b788fe46d1634b6cf87dc99a4"
+          - version: "5.0.14"
+            sha256: "3ea5024766d983249e80d4aa9457c897a9f079957d0fb1f35682df233f997f32"
+          - version: "6.0.20"
+            sha256: "173d4c5f44b5d7186da96c4adc5cb20e8018b50ec3a8dfe0d191dbbab53952f0"
+          - version: "6.2.16"
+            sha256: "846bff83c26d827d49f8cc8114ea9d1e72eea1169f7de36b8135ea2cec104e7d"
+          - version: "7.0.15"
+            sha256: "98066f5363504b26c34dd20fbcc3c957990d764cdf42576c836fc021073f4341"
+          - version: "7.4.2"
+            sha256: "4ddebbf09061cbb589011786febdb34f29767dd7f89dbe712d2b68e808af6a1f"
+          - version: "8.0.3"
+            sha256: "33f37290b00b14e9a884dd4dcba335febd63ea16c51609d34fa41e031ad587df"
+    env:
+      RD_REDIS_VERSION: ${{ matrix.version }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Build isolated Redis server
+        working-directory: ${{ runner.temp }}
+        env:
+          SHA256: ${{ matrix.sha256 }}
+        run: |
+          curl --retry 3 -fsSL "https://download.redis.io/releases/redis-$RD_REDIS_VERSION.tar.gz" -o redis.tar.gz
+          echo "$SHA256  redis.tar.gz" | sha256sum -c -
+          tar xzf redis.tar.gz
+          make -C "redis-$RD_REDIS_VERSION/src" -j4 redis-server MALLOC=libc OPTIMIZATION=-O1 CFLAGS=-fcommon
+          echo "$RUNNER_TEMP/redis-$RD_REDIS_VERSION/src" >> "$GITHUB_PATH"
+      - name: Check RD against the selected version
+        run: |
+          redis-server --version
+          cargo test --locked -p desk-redis-client --test standalone compatibility -- --ignored --exact --nocapture
+          cargo test --locked -p desk-session --test messages --test transfer -- --ignored

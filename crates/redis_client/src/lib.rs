@@ -13,6 +13,8 @@ use std::{
 };
 use tokio::time::timeout;
 mod bulk;
+mod capabilities;
+pub use capabilities::Capabilities;
 mod cli;
 mod data;
 mod databases;
@@ -31,6 +33,7 @@ pub use stream::*;
 pub use survey::*;
 
 struct Node {
+    caps: Capabilities,
     conn: Conn,
     _ssh: Option<desk_transport::Tunnel>,
     driver: tokio::task::JoinHandle<()>,
@@ -62,6 +65,7 @@ async fn dial(addr: &str, p: &Profile, s: &Secrets, sentinel: bool) -> Result<No
         let cfg = AsyncConnectionConfig::new().set_response_timeout(Some(Duration::from_secs(6)));
         let (conn, driver) = Conn::new_with_config(&info, stream, cfg).await?;
         let mut node = Node {
+            caps: Default::default(),
             conn,
             _ssh: tunnel,
             driver: tokio::spawn(driver),
@@ -175,6 +179,7 @@ pub struct Batch {
 }
 #[derive(Clone, Default)]
 pub struct Metrics {
+    pub capabilities: Capabilities,
     pub node: String,
     pub key_counts: Option<BTreeMap<u32, u64>>,
     pub memory: u64,
@@ -277,7 +282,17 @@ impl Client {
                 ensure!(!c.nodes.is_empty(), "{}", c.issues.join(" / "));
             }
         };
+        futures_util::future::join_all(c.nodes.values_mut().map(|node| async move {
+            node.caps = Capabilities::detect(&mut node.conn).await;
+        }))
+        .await;
         Ok(c)
+    }
+    pub fn capabilities(&self, key: &[u8]) -> Result<&Capabilities> {
+        self.nodes
+            .get(&self.address(key)?)
+            .map(|n| &n.caps)
+            .context(tr("未连接"))
     }
     pub fn addresses(&self) -> Vec<String> {
         self.nodes.keys().cloned().collect()
@@ -347,7 +362,8 @@ impl Client {
                 let target = target.to_string();
                 ensure!(e.code() == Some("MOVED"), tr("分片正在迁移，请稍后刷新"));
                 if !self.nodes.contains_key(&target) {
-                    let node = dial(&target, &self.p, &self.s, false).await?;
+                    let mut node = dial(&target, &self.p, &self.s, false).await?;
+                    node.caps = Capabilities::detect(&mut node.conn).await;
                     self.nodes.insert(target.clone(), node);
                 }
                 self.slots.insert(Slot::for_key(key), target.clone());
@@ -596,6 +612,7 @@ impl Client {
         futures_util::future::join_all(self.nodes.iter_mut().map(|(addr, n)| async move {
             let mut m = Metrics {
                 node: addr.clone(),
+                capabilities: n.caps.clone(),
                 ..Default::default()
             };
             match cmd("INFO").query_async::<String>(&mut n.conn).await {

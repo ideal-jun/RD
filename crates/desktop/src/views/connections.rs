@@ -1,0 +1,656 @@
+//! The home page and the title bar share one catalog and the same open action.
+use super::*;
+
+fn connection_matches(p: &Profile, query: &str) -> bool {
+    query.is_empty()
+        || [&p.name, &p.address]
+            .iter()
+            .any(|s| s.to_lowercase().contains(query))
+        || (p.mode == Mode::Sentinel && p.service.to_lowercase().contains(query))
+}
+
+fn database_label(current: u32, default_db: u32, compact: bool) -> String {
+    if current == default_db || compact {
+        format!("DB {current}")
+    } else {
+        format!("当前 DB {current}   ·   默认 DB {default_db}")
+    }
+}
+
+struct Entry<'a> {
+    config: &'a Profile,
+    session: Option<&'a Workspace>,
+    temporary: bool,
+    state: ProfileState,
+}
+impl Entry<'_> {
+    fn target(&self) -> &Profile {
+        self.session
+            .and_then(|ws| ws.target.as_ref())
+            .unwrap_or(self.config)
+    }
+    fn status(&self) -> (u32, &'static str) {
+        match self.session {
+            Some(ws) if ws.active.is_some() => (GREEN, "已连接"),
+            Some(ws) if ws.connecting => (AMBER, "连接中"),
+            Some(_) => (RED, "连接失败"),
+            None => (MUTED, "未连接"),
+        }
+    }
+    fn sort_key(&self) -> (u8, bool, std::cmp::Reverse<i64>) {
+        let group = match self.session {
+            Some(ws) if ws.active.is_some() => 0,
+            Some(_) => 1,
+            None => 2,
+        };
+        (
+            group,
+            !self.state.favorite,
+            std::cmp::Reverse(self.state.opened),
+        )
+    }
+}
+
+// Merge configured and temporary connections by profile ID, never by
+// endpoint. Two profiles can intentionally share a host, port and DB.
+fn catalog<'a>(
+    profiles: &'a [Profile],
+    states: &HashMap<String, ProfileState>,
+    sessions: impl Iterator<Item = &'a Workspace>,
+    query: &str,
+) -> Vec<Entry<'a>> {
+    let mut sessions = sessions
+        .filter_map(|ws| Some((ws.target.as_ref()?.id.as_str(), ws)))
+        .collect::<HashMap<_, _>>();
+    let mut entries = Vec::new();
+    for config in profiles {
+        let session = sessions.remove(config.id.as_str());
+        if connection_matches(config, query)
+            || session
+                .and_then(|ws| ws.target.as_ref())
+                .is_some_and(|p| connection_matches(p, query))
+        {
+            entries.push(Entry {
+                config,
+                session,
+                temporary: false,
+                state: states.get(&config.id).copied().unwrap_or_default(),
+            });
+        }
+    }
+    for ws in sessions.into_values() {
+        if let Some(config) = &ws.target
+            && connection_matches(config, query)
+        {
+            entries.push(Entry {
+                config,
+                session: Some(ws),
+                temporary: true,
+                state: ProfileState::default(),
+            });
+        }
+    }
+    entries.sort_by(|a, b| {
+        a.sort_key()
+            .cmp(&b.sort_key())
+            .then_with(|| a.config.id.cmp(&b.config.id))
+    });
+    entries
+}
+
+fn new_connection(s: &mut Desk, w: &mut Window, c: &mut Cx) {
+    s.show_settings(
+        Profile {
+            name: "新连接".into(),
+            ..Profile::local()
+        },
+        w,
+        c,
+    )
+}
+
+fn card_action(
+    id: String,
+    icon: &str,
+    title: &'static str,
+    color: u32,
+    cx: &mut Cx,
+    action: impl Fn(&mut Desk, &mut Window, &mut Cx) + 'static,
+) -> Stateful<Div> {
+    clickable(id, cx, action)
+        .size(px(29.))
+        .justify_center()
+        .rounded_md()
+        .hover(|r| r.bg(palette::rgb(HOVER)))
+        .child(glyph(icon, 16., color))
+        .tooltip(move |w, c| Tooltip::new(title).build(w, c))
+}
+
+impl Desk {
+    fn connection_entries(&self, cx: &App) -> Vec<Entry<'_>> {
+        let query = val(&self.connection_filter, cx).trim().to_lowercase();
+        catalog(&self.profiles, &self.states, self.sessions(), &query)
+    }
+    pub(crate) fn clear_unmatched_filter(&self, w: &mut Window, c: &mut Cx) {
+        if !val(&self.connection_filter, c).is_empty() && self.connection_entries(c).is_empty() {
+            set(&self.connection_filter, "", w, c);
+        }
+    }
+    pub(crate) fn request_remove(&mut self, id: &str, w: &mut Window, c: &mut Cx) {
+        if self.catalog_pending.is_some() {
+            self.fail("正在更新连接配置，请稍候");
+            return;
+        }
+        if let Some(saved) = self.profiles.iter().find(|p| p.id == id) {
+            self.confirm = Some(Confirm::Remove(saved.clone()));
+            w.focus(&self.focus, c);
+        }
+    }
+    pub(crate) fn connection_search(w: &mut Window, cx: &mut Cx) -> Field {
+        let field = input("", "搜索连接名或地址", false, w, cx);
+        cx.subscribe_in(&field, w, |s, _, e: &InputEvent, w, c| {
+            if s.confirm.is_some() || (!s.connection_menu && s.tab != Tab::Home) {
+                return;
+            }
+            match e {
+                InputEvent::Change => c.notify(),
+                InputEvent::PressEnter { .. } => {
+                    if let [entry] = s.connection_entries(c).as_slice() {
+                        s.enter_connection(entry.config.clone(), w, c);
+                        c.notify();
+                    }
+                }
+                _ => {}
+            }
+        })
+        .detach();
+        field
+    }
+    fn enter_connection(&mut self, p: Profile, w: &mut Window, c: &mut Cx) {
+        self.connection_menu = false;
+        w.focus(&self.focus, c);
+        if let Some(id) = self.session_id(&p.id) {
+            self.activate_workspace(id, w, c);
+        } else {
+            // A password-free server can be opened directly. If the server
+            // requires credentials, a failed connect keeps the form accessible.
+            self.intent(Intent::Connect(Box::new(p), None), w, c);
+        }
+    }
+    pub(super) fn open_switcher(&mut self, w: &mut Window, c: &mut Cx) {
+        if !self.can_move() {
+            return;
+        }
+        self.connection_menu = true;
+        self.completion = None;
+        self.tools.show_searches = false;
+        set(&self.connection_filter, "", w, c);
+        self.connection_filter.update(c, |f, c| f.focus(w, c));
+    }
+    fn connection_input(&self) -> impl IntoElement {
+        Input::new(&self.connection_filter)
+            .h(px(33.))
+            .text_size(px(12.))
+            .cleanable(true)
+            .prefix(glyph("search", 14., MUTED))
+    }
+    fn entry_button(&self, entry: &Entry, compact: bool, cx: &mut Cx) -> Stateful<Div> {
+        let p = entry.target();
+        let ws = entry.session;
+        let active = ws.and_then(|s| s.active.as_ref());
+        let db = active.unwrap_or(p).db;
+        let current = ws.is_some_and(|s| s.uid == self.uid);
+        let dirty = ws.is_some_and(|s| {
+            (if current {
+                s.db_dirty(db, self.uid, cx)
+            } else {
+                s.database.has_drafts()
+            }) || s.other_dbs.values().any(DatabaseView::has_drafts)
+        });
+        let (color, status) = entry.status();
+        let (icon, tint) = match p.mode {
+            Mode::Single => ("server", BLUE),
+            Mode::Cluster => ("network", 0xc3a6ff),
+            Mode::Sentinel => ("radio-tower", GREEN),
+        };
+        let tint = if p.production { RED } else { tint };
+        let stale =
+            !desk_storage::same_target(p, entry.config) || p.production != entry.config.production;
+        let mut detail = format!(
+            "{} · {} · {}\n{}\n默认 DB {}",
+            p.name,
+            status,
+            p.mode.label(),
+            p.address,
+            entry.config.db
+        );
+        if active.is_some() {
+            detail.push_str(&format!(" · 当前 DB {db}"));
+        }
+        if let Some(dt) = chrono::DateTime::from_timestamp_millis(entry.state.opened)
+            .filter(|_| entry.state.opened > 0)
+        {
+            detail.push_str(&format!(
+                "\n最近连接  {}",
+                dt.with_timezone(&chrono::Local).format("%m-%d %H:%M")
+            ));
+        }
+        if stale {
+            detail.push_str(&format!(
+                "\n断开后重新打开将使用 {} · DB {}",
+                entry.config.address, entry.config.db
+            ));
+        }
+        if dirty {
+            detail.push_str("\n有未保存的草稿");
+        }
+        let mut summary = p.address.split(',').next().unwrap_or_default().to_string();
+        if !compact {
+            summary.push_str(&format!("   ·   {}", p.mode.label()));
+            if p.mode == Mode::Sentinel {
+                summary.push_str(&format!("   ·   {}", p.service));
+            }
+            if p.ssh {
+                summary.push_str("   ·   SSH");
+            }
+            if p.tls {
+                summary.push_str("   ·   TLS");
+            }
+            if entry.temporary {
+                summary.push_str("   ·   临时");
+            }
+        }
+        let profile = entry.config.clone();
+        clickable(format!("enter-{}", p.id), cx, move |s, w, c| {
+            s.enter_connection(profile.clone(), w, c)
+        })
+        .flex_1()
+        .flex_shrink(1.)
+        .min_w_0()
+        .h_full()
+        .pl(px(if compact { 10. } else { 18. }))
+        .pr(px(10.))
+        .gap(px(if compact { 9. } else { 14. }))
+        .rounded(px(8.))
+        .when(compact, |r| {
+            r.hover(|r| r.bg(palette::rgb(CTRL)))
+                .when(current, |r| r.bg(palette::rgb(SELECT)))
+        })
+        .when(!compact, |r| {
+            r.child(
+                row()
+                    .size(px(40.))
+                    .flex_shrink_0()
+                    .justify_center()
+                    .rounded(px(10.))
+                    .bg(rgba((tint << 8) | 0x1c))
+                    .child(glyph(icon, 21., tint)),
+            )
+        })
+        .when(compact, |r| r.child(dot(color)))
+        .child(
+            col()
+                .flex_1()
+                .gap(px(if compact { 3. } else { 6. }))
+                .child(
+                    row()
+                        .gap_2()
+                        .child(
+                            label(preview(&p.name, 80))
+                                .text_size(px(if compact { 13. } else { 15. }))
+                                .truncate(),
+                        )
+                        .when(p.production, |r| r.child(badge("生产", RED)))
+                        .when(stale, |r| r.child(badge("待重连", AMBER)))
+                        .when(dirty, |r| {
+                            if compact {
+                                r.child(dot(AMBER))
+                            } else {
+                                r.child(badge("有草稿", AMBER))
+                            }
+                        }),
+                )
+                .child(
+                    row()
+                        .gap_2()
+                        .child(
+                            muted(summary)
+                                .text_size(px(if compact { 11. } else { 12. }))
+                                .truncate(),
+                        )
+                        .child(
+                            muted(format!(
+                                "·   {}",
+                                database_label(db, entry.config.db, compact)
+                            ))
+                            .flex_shrink_0()
+                            .text_size(px(if compact {
+                                11.
+                            } else {
+                                12.
+                            })),
+                        ),
+                ),
+        )
+        .when(!compact, |r| {
+            r.child(dot(color))
+                .child(muted(status).text_color(palette::rgb(color)))
+                .child(glyph("chevron-right", 15., MUTED))
+        })
+        .when(compact && current, |r| r.child(glyph("check", 15., BLUE)))
+        .tooltip(move |w, c| Tooltip::new(detail.clone()).build(w, c))
+    }
+    fn home_card(&self, entry: &Entry, cx: &mut Cx) -> Div {
+        let p = entry.config;
+        let id = p.id.clone();
+        let favorite = entry.state.favorite;
+        let edit = p.clone();
+        let mut card = row()
+            .h(px(82.))
+            .w_full()
+            .flex_shrink_0()
+            .border_1()
+            .border_color(palette::rgb(EDGE))
+            .bg(palette::rgb(PANEL))
+            .hover(|r| {
+                r.border_color(palette::rgb(0x80a9ff))
+                    .bg(palette::rgb(0x222630))
+            })
+            .rounded(px(11.))
+            .pr_3()
+            .gap_1()
+            .child(self.entry_button(entry, false, cx))
+            .child(divider().mr_2());
+        if let Some(ws) = entry.session {
+            let uid = ws.uid;
+            let online = ws.active.is_some();
+            card = card.child(card_action(
+                format!("disconnect-{uid}"),
+                if online { "power" } else { "x" },
+                if online {
+                    "断开连接"
+                } else {
+                    "关闭此连接"
+                },
+                MUTED,
+                cx,
+                move |s, w, c| s.disconnect_from_home(uid, false, w, c),
+            ));
+        }
+        if !entry.temporary {
+            card = card.child(card_action(
+                format!("star-{id}"),
+                if favorite { "star-fill" } else { "star" },
+                if favorite {
+                    "取消收藏"
+                } else {
+                    "收藏连接"
+                },
+                if favorite { AMBER } else { MUTED },
+                cx,
+                move |s, _, _| s.favorite_profile(&id),
+            ));
+        }
+        card = card.child(card_action(
+            format!("edit-{}", p.id),
+            "pencil",
+            "编辑连接",
+            MUTED,
+            cx,
+            move |s, w, c| {
+                s.show_settings(edit.clone(), w, c);
+                if edit.remember {
+                    s.send(Req::Edit(edit.clone()));
+                }
+            },
+        ));
+        if !entry.temporary {
+            let id = p.id.clone();
+            card = card.child(card_action(
+                format!("remove-{id}"),
+                "trash",
+                "删除配置",
+                MUTED,
+                cx,
+                move |s, w, c| s.request_remove(&id, w, c),
+            ));
+        }
+        card
+    }
+    pub(super) fn connections_home(&self, cx: &mut Cx) -> Div {
+        let entries = self.connection_entries(cx);
+        let online = self.sessions().filter(|ws| ws.active.is_some()).count();
+        let empty = self.profiles.is_empty() && self.sessions().next().is_none();
+        let create = btn("add-profile", "", true, cx, new_connection)
+            .h(px(35.))
+            .px(px(14.))
+            .child(glyph("plus", 15., 0xffffff))
+            .child("新建连接");
+        if empty {
+            return col()
+                .size_full()
+                .items_center()
+                .justify_center()
+                .gap_3()
+                .child(
+                    row()
+                        .size(px(56.))
+                        .justify_center()
+                        .rounded(px(15.))
+                        .bg(palette::rgb(SELECT))
+                        .child(glyph("server", 27., BLUE)),
+                )
+                .child(heading("添加第一个 Redis 连接").mt_2())
+                .child(muted("支持单实例、Sentinel 和 Cluster"))
+                .child(create.mt_3());
+        }
+        let header = row()
+            .gap_3()
+            .mb(px(22.))
+            .flex_shrink_0()
+            .child(heading("我的连接").text_size(px(23.)))
+            .child(muted(format!("{online} 个在线")))
+            .child(spacer())
+            .child(div().w(px(212.)).child(self.connection_input()))
+            .child(create);
+        let mut list = col()
+            .flex_1()
+            .w_full()
+            .id("home-list")
+            .overflow_y_scroll()
+            .gap(px(10.))
+            .pb_5();
+        for entry in &entries {
+            list = list.child(self.home_card(entry, cx));
+        }
+        if entries.is_empty() {
+            list = list.child(
+                col()
+                    .items_center()
+                    .mt_8()
+                    .gap_3()
+                    .child(muted("没有匹配的连接"))
+                    .child(btn(
+                        "clear-connection-search",
+                        "清除筛选",
+                        false,
+                        cx,
+                        |s, w, c| set(&s.connection_filter, "", w, c),
+                    )),
+            );
+        }
+        col().size_full().items_center().child(
+            col()
+                .size_full()
+                .max_w(px(864.))
+                .px(px(32.))
+                .pt(px(42.))
+                .child(header)
+                .child(list),
+        )
+    }
+    pub(super) fn connecting_view(&self, cx: &mut Cx) -> Div {
+        let name = self.target.as_ref().map_or("", |p| p.name.as_str());
+        col()
+            .size_full()
+            .items_center()
+            .justify_center()
+            .gap_3()
+            .child(glyph("loader-circle", 24., BLUE))
+            .child(heading(format!("正在连接 {}", preview(name, 35))))
+            .child(btn(
+                "cancel-connection",
+                "取消连接",
+                false,
+                cx,
+                |s, w, c| s.intent(Intent::Disconnect, w, c),
+            ))
+    }
+    pub(super) fn connection_picker(&self, cx: &mut Cx) -> Div {
+        let entries = self.connection_entries(cx);
+        let mut list = col()
+            .max_h(px(312.))
+            .id("quick-connections")
+            .overflow_y_scroll()
+            .gap(px(2.));
+        for entry in &entries {
+            list = list.child(
+                row()
+                    .h(px(54.))
+                    .flex_shrink_0()
+                    .child(self.entry_button(entry, true, cx)),
+            );
+        }
+        if entries.is_empty() {
+            list = list.child(muted("没有匹配的连接").p_3());
+        }
+        let menu = col()
+            .absolute()
+            .top(px(48.))
+            .right(px(if self.active.as_ref().is_some_and(|p| p.production) {
+                250.
+            } else {
+                158.
+            }))
+            .w(px(318.))
+            .p(px(7.))
+            .gap(px(6.))
+            .bg(palette::rgb(PANEL))
+            .rounded(px(10.))
+            .border_1()
+            .border_color(palette::rgb(LINE))
+            .shadow_xl()
+            .on_mouse_down(MouseButton::Left, |_, _, c| c.stop_propagation())
+            .on_mouse_down(MouseButton::Right, |_, _, c| c.stop_propagation())
+            .child(div().p_1().child(self.connection_input()))
+            .child(list)
+            .child(div().h(px(1.)).bg(palette::rgb(EDGE)))
+            .child(
+                clickable("manage-connections", cx, |s, w, c| s.go_home(w, c))
+                    .h(px(34.))
+                    .gap_2()
+                    .rounded_md()
+                    .px_2()
+                    .hover(|r| r.bg(palette::rgb(CTRL)))
+                    .child(glyph("house", 15., MUTED))
+                    .child("管理连接")
+                    .child(spacer())
+                    .child(glyph("arrow-right", 14., MUTED)),
+            );
+        div()
+            .absolute()
+            .inset_0()
+            .occlude()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|s, _, w, c| s.dismiss_switcher(w, c)),
+            )
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|s, _, w, c| s.dismiss_switcher(w, c)),
+            )
+            .child(menu)
+    }
+    pub(crate) fn dismiss_switcher(&mut self, w: &mut Window, c: &mut Cx) {
+        self.connection_menu = false;
+        w.focus(&self.focus, c);
+        c.stop_propagation();
+        c.notify();
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::{
+        HashMap, Mode, Profile, ProfileState, catalog, connection_matches, database_label,
+    };
+    #[test]
+    fn first_launch_and_saved_connections_do_not_require_live_sessions() {
+        let mut states = HashMap::new();
+        assert!(catalog(&[], &states, std::iter::empty(), "").is_empty());
+        let profiles = ["local", "recent", "favorite"].map(|id| Profile {
+            id: id.into(),
+            name: id.into(),
+            ..Profile::local()
+        });
+        states.insert(
+            "recent".into(),
+            ProfileState {
+                favorite: false,
+                opened: 20,
+            },
+        );
+        states.insert(
+            "favorite".into(),
+            ProfileState {
+                favorite: true,
+                opened: 10,
+            },
+        );
+        let entries = catalog(&profiles, &states, std::iter::empty(), "");
+        assert_eq!(
+            entries
+                .iter()
+                .map(|e| e.config.id.as_str())
+                .collect::<Vec<_>>(),
+            ["favorite", "recent", "local"]
+        );
+        assert!(
+            entries
+                .iter()
+                .all(|e| e.status().1 == "未连接" && !e.temporary)
+        );
+        assert_eq!(
+            catalog(&profiles, &states, std::iter::empty(), "recent").len(),
+            1
+        );
+        assert!(catalog(&profiles, &states, std::iter::empty(), "absent").is_empty());
+    }
+    #[test]
+    fn filter_connection_names_addresses_and_sentinel_services() {
+        let p = Profile {
+            name: "上海 Cache".into(),
+            address: "Redis.Local:6399".into(),
+            mode: Mode::Sentinel,
+            service: "Primary".into(),
+            ..Profile::local()
+        };
+        for q in ["cache", "上海", "local", "6399", "primary", ""] {
+            assert!(connection_matches(&p, q));
+        }
+        assert!(!connection_matches(&p, "6398"));
+        // The form can retain a hidden service name after a mode change.
+        assert!(!connection_matches(
+            &Profile {
+                mode: Mode::Single,
+                ..p
+            },
+            "primary"
+        ));
+    }
+    #[test]
+    fn card_distinguishes_the_current_db_from_the_saved_default() {
+        assert_eq!(database_label(0, 3, false), "当前 DB 0   ·   默认 DB 3");
+        assert_eq!(database_label(3, 3, false), "DB 3");
+        assert_eq!(database_label(0, 3, true), "DB 0");
+    }
+}

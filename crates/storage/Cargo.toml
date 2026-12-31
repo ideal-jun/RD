@@ -1,0 +1,16 @@
+[package]
+name = "desk-storage"
+version.workspace = true
+license.workspace = true
+repository.workspace = true
+edition.workspace = true
+
+[dependencies]
+desk-core = { path = "../core" }
+serde_json.workspace = true
+anyhow.workspace = true
+rusqlite = { version = "0.44", features = ["bundled"] }
+keyring = { version = "3.6", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust", "vendored"] }
+dirs = "6"
+serde.workspace = true
+desk-learning = { path = "../learning" }

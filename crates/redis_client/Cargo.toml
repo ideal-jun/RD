@@ -1,0 +1,18 @@
+[package]
+name = "desk-redis-client"
+version.workspace = true
+license.workspace = true
+repository.workspace = true
+edition.workspace = true
+
+[dependencies]
+desk-core = { path = "../core" }
+desk-transport = { path = "../transport" }
+anyhow.workspace = true
+futures-util = { version = "0.3", default-features = false }
+tokio.workspace = true
+serde_json.workspace = true
+redis = { version = "1.8.6", default-features = false, features = ["tokio-comp", "cluster"] }
+serde.workspace = true
+base64 = "0.22"
+tempfile = "3"

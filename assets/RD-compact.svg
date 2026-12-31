@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="32" height="32" viewBox="0 0 32 32">
+  <title>RD</title>
+  <defs>
+    <linearGradient id="tile" x2="0" y2="1">
+      <stop stop-color="#FFF"/><stop offset=".65" stop-color="#FBFCFF"/><stop offset="1" stop-color="#E7EAF2"/>
+    </linearGradient>
+    <path id="base" d="M13 3H19C22.6 3 24.4 3 26 4Q29 5.8 29 11V21Q29 26.2 26 28C24.4 29 22.6 29 19 29H13C9.4 29 7.6 29 6 28Q3 26.2 3 21V11Q3 5.8 6 4C7.6 3 9.4 3 13 3Z"/>
+  </defs>
+  <use xlink:href="#base" fill="#1E2740" opacity=".21" transform="translate(0 .8)"/>
+  <use xlink:href="#base" fill="url(#tile)" stroke="#39415B" stroke-opacity=".19" stroke-width=".4"/>
+  <image xlink:href="rd-mark.svg" x="6" y="9" width="20" height="14" preserveAspectRatio="none"/>
+</svg>

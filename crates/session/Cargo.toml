@@ -1,0 +1,15 @@
+[package]
+name = "desk-session"
+version.workspace = true
+license.workspace = true
+repository.workspace = true
+edition.workspace = true
+
+[dependencies]
+desk-core = { path = "../core" }
+desk-redis-client = { path = "../redis_client" }
+desk-storage = { path = "../storage" }
+anyhow.workspace = true
+tokio = { workspace = true, features = ["macros"] }
+async-channel.workspace = true
+shlex = "2"

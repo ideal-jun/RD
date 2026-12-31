@@ -1,0 +1,62 @@
+name: Desktop checks and packages
+on:
+  workflow_dispatch:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  desktop:
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libfontconfig1-dev libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libegl-dev libvulkan-dev libssl-dev libdbus-1-dev clang cmake redis-server redis-tools xvfb xauth weston fonts-noto-cjk mesa-vulkan-drivers libgl1-mesa-dri fonts-dejavu-core dbus-x11 desktop-file-utils libx11-xcb1 libxcb-xkb1 libxcb-randr0 libxcb-xinput0 libxcb-cursor0
+      - name: Install macOS smoke-test fixtures
+        if: runner.os == 'macOS'
+        run: brew install redis
+      - name: Install Windows packaging and loopback fixture tools
+        if: runner.os == 'Windows'
+        run: choco install innosetup redis-64 -y --no-progress
+      - run: rustup update stable --no-self-update
+      - if: runner.os == 'Linux'
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --locked --workspace --all-targets -- -D warnings
+      - run: cargo test --locked --workspace
+      - name: Redis integration tests
+        if: runner.os == 'Linux'
+        run: |
+          cargo test --locked --workspace -- --ignored
+          cargo build --release --locked -p desk-redis-client --example latency
+          python3 tests/performance.py --seconds 60
+      - if: runner.os == 'macOS'
+        run: |
+          packaging/macos/bundle.sh release dmg
+          packaging/macos/verify.sh
+      - if: runner.os == 'Linux'
+        run: |
+          packaging/linux/package.sh
+          packaging/linux/verify.sh
+      - if: runner.os == 'Windows'
+        run: ./packaging/windows/package.ps1 -VerifyInstall
+      - name: Record verified artifacts
+        shell: bash
+        run: python3 packaging/checksums.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RD-${{ matrix.os }}
+          path: |
+            dist/*.dmg
+            dist/*.deb
+            dist/*.exe
+            dist/*.zip
+            dist/SHA256SUMS
+          if-no-files-found: error

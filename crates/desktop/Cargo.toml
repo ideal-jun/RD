@@ -1,0 +1,28 @@
+[package]
+name = "redis-desk"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+gpui-kit = "=0.9.1"
+anyhow.workspace = true
+tokio.workspace = true
+serde_json.workspace = true
+chrono = "0.4"
+desk-core = { path = "../core" }
+desk-session = { path = "../session" }
+desk-redis-client = { path = "../redis_client" }
+base64 = "0.22"
+flate2 = "1"
+similar = "2.7"
+shlex = "2"
+desk-storage = { path = "../storage" }
+desk-learning = { path = "../learning" }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+[target.'cfg(windows)'.build-dependencies]
+embed-resource = "3"

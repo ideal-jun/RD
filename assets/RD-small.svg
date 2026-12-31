@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <title>RD</title>
+  <!-- The smallest icon needs open counters even at 16 physical pixels. -->
+  <defs>
+    <linearGradient id="tile" x2="0" y2="1">
+      <stop stop-color="#FFF"/><stop offset=".65" stop-color="#FBFCFF"/><stop offset="1" stop-color="#E7EAF2"/>
+    </linearGradient>
+    <linearGradient id="red" x1=".46" y1="0" x2=".4" y2="1">
+      <stop stop-color="#FE472F"/><stop offset=".6" stop-color="#EE002B"/><stop offset="1" stop-color="#D90329"/>
+    </linearGradient>
+  </defs>
+  <rect x="1" y="1.35" width="14" height="14" rx="3.7" fill="#18203F" fill-opacity=".24"/>
+  <rect x="1" y="1" width="14" height="14" rx="3.7" fill="url(#tile)" stroke="#31426A" stroke-width=".25" stroke-opacity=".2"/>
+  <path fill="#FF422F" d="M3.4 8.85L5.45 8.5L7.3 10Q7.7 10.35 8.35 10.35V11.9H7.55Q6.7 11.9 6.05 11.4Z"/>
+  <path fill="url(#red)" fill-rule="evenodd" d="M2.2 11.9V5.3Q2.2 4 3.5 4H5Q7.25 4 7.25 6.6Q7.25 9.1 5 9.1H4V11.9ZM4 5.7V7.55H4.7Q5.65 7.55 5.65 6.6Q5.65 5.7 4.7 5.7ZM8 5.3Q8 4 9.25 4H10Q13.8 4 13.8 8Q13.8 12 10 12H7.2Q8 11.75 8 10.4ZM9.8 5.75V10.25H10Q12 10.25 12 8Q12 5.75 10 5.75Z"/>
+</svg>

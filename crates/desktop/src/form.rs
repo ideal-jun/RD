@@ -1,0 +1,469 @@
+use super::views::*;
+use super::*;
+use gpui_kit::component::{
+    scroll::{Scrollbar, ScrollbarMode},
+    tooltip::Tooltip,
+};
+
+pub(super) struct Form {
+    pub p: Profile,
+    inputs: HashMap<&'static str, Field>,
+    scroll: ScrollHandle,
+    pub credentials_loaded: bool,
+}
+impl Form {
+    pub fn new(mut p: Profile, s: Secrets, w: &mut Window, cx: &mut App) -> Self {
+        if p.id.is_empty() {
+            p.id = format!(
+                "p{}",
+                SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_nanos()
+            );
+        }
+        let mut inputs = HashMap::new();
+        for (name, value, hint) in [
+            ("name", &p.name, "例如 订单测试库"),
+            ("address", &p.address, "host:port，多节点用英文逗号分隔"),
+            ("user", &p.user, "默认用户可留空"),
+            ("password", &s.password, "无密码可留空"),
+            ("service", &p.service, "mymaster"),
+            ("sentinel_user", &p.sentinel_user, "可留空"),
+            ("sentinel_pass", &s.sentinel, "可留空"),
+            ("ca", &p.ca, "留空使用系统信任库"),
+            ("cert", &p.cert, "客户端证书 PEM 路径"),
+            ("cert_key", &p.cert_key, "客户端私钥 PEM 路径"),
+            ("jump", &p.jump, "jump.example.com:22"),
+            ("ssh_user", &p.ssh_user, "登录用户"),
+            ("ssh_key", &p.ssh_key, "私钥路径，留空使用密码"),
+            ("ssh_password", &s.ssh, "密码或私钥口令"),
+        ] {
+            inputs.insert(name, input(value, hint, name.contains("pass"), w, cx));
+        }
+        inputs.insert("db", input(&p.db.to_string(), "0", false, w, cx));
+        Self {
+            p,
+            inputs,
+            scroll: ScrollHandle::new(),
+            credentials_loaded: false,
+        }
+    }
+    fn get(&self, cx: &App) -> Result<(Profile, Secrets)> {
+        let v = |key: &str| val(&self.inputs[key], cx);
+        let mut p = self.p.clone();
+        p.name = v("name");
+        p.address = v("address");
+        p.user = v("user");
+        p.db = if p.mode == Mode::Cluster {
+            0
+        } else {
+            v("db")
+                .trim()
+                .parse()
+                .map_err(|_| anyhow::anyhow!("DB 需要填写非负整数"))?
+        };
+        p.service = v("service");
+        p.sentinel_user = v("sentinel_user");
+        p.ca = v("ca");
+        p.cert = v("cert");
+        p.cert_key = v("cert_key");
+        p.jump = v("jump");
+        p.ssh_user = v("ssh_user");
+        p.ssh_key = v("ssh_key");
+        p.validate()?;
+        Ok((
+            p,
+            Secrets {
+                password: v("password"),
+                sentinel: v("sentinel_pass"),
+                ssh: v("ssh_password"),
+            },
+        ))
+    }
+    fn field(&self, key: &str, name: &str) -> Div {
+        col()
+            .flex_1()
+            .gap(px(7.))
+            .min_w_0()
+            .child(muted(name).text_color(palette::rgb(0xbfc7d7)))
+            .child(Input::new(&self.inputs[key]).text_size(px(13.)).h(px(34.)))
+    }
+}
+impl Desk {
+    fn form_action(&mut self, action: &str, w: &mut Window, cx: &mut Cx) {
+        if self.reads.loading_credentials() || (self.reads.form.is_some() && action == "test") {
+            return;
+        }
+        match self.settings.get(cx) {
+            Err(e) => self.fail(format!("{e:#}")),
+            Ok((p, s)) => match action {
+                "save" => {
+                    if p.remember
+                        && !self.settings.credentials_loaded
+                        && self
+                            .profiles
+                            .iter()
+                            .any(|old| old.id == p.id && old.remember)
+                        && s.password.is_empty()
+                        && (!p.ssh || s.ssh.is_empty())
+                        && (p.mode != Mode::Sentinel || s.sentinel.is_empty())
+                    {
+                        self.fail("未读取原凭据，未覆盖密码。请重新输入密码，或从首页编辑连接。");
+                        return;
+                    }
+                    let message = if self.session_id(&p.id).is_some() {
+                        format!("已保存 · {}。连接参数将在下次打开连接时生效", p.name)
+                    } else {
+                        format!("已保存 · {}", p.name)
+                    };
+                    self.update_profile(Req::Store(p, s), CatalogChange::Save(message))
+                }
+                "test" => {
+                    self.note("正在测试连接…");
+                    self.send(Req::Test(p, s))
+                }
+                _ => self.intent(Intent::Connect(Box::new(p), Some(s)), w, cx),
+            },
+        }
+    }
+    pub fn settings_view(&self, cx: &mut Cx) -> Div {
+        // The keychain may prompt asynchronously. Do not mount a temporary
+        // blank password form that can be submitted or replaced under the user.
+        if self.reads.loading_credentials() {
+            return col()
+                .size_full()
+                .justify_center()
+                .items_center()
+                .child(muted("正在读取系统凭据…"));
+        }
+        let f = &self.settings;
+        let p = &f.p;
+        let exists = self.profiles.iter().any(|v| v.id == p.id);
+        let connected = self
+            .sessions()
+            .any(|s| s.active.as_ref().is_some_and(|a| a.id == p.id));
+        let retry = self.target.as_ref().is_some_and(|t| t.id == p.id)
+            && self.active.is_none()
+            && !self.connecting;
+        let title = if retry && self.err {
+            "连接失败"
+        } else if exists {
+            "编辑连接"
+        } else {
+            "新建连接"
+        };
+        let header = row()
+            .w_full()
+            .flex_shrink_0()
+            .gap_3()
+            .child(
+                row()
+                    .size(px(40.))
+                    .flex_shrink_0()
+                    .justify_center()
+                    .rounded(px(11.))
+                    .bg(if self.err {
+                        rgba(0xff81811c)
+                    } else {
+                        palette::rgb(SELECT)
+                    })
+                    .child(glyph(
+                        if self.err {
+                            "circle-alert"
+                        } else if exists {
+                            "server-cog"
+                        } else {
+                            "database-plus"
+                        },
+                        21.,
+                        if self.err { RED } else { BLUE },
+                    )),
+            )
+            .child(
+                col()
+                    .flex_1()
+                    .gap_1()
+                    .child(heading(title))
+                    .when(self.err, |r| {
+                        let detail = preview(&self.status, 640);
+                        r.child(
+                            muted(preview(&self.status, 180))
+                                .id("form-error")
+                                .text_color(palette::rgb(RED))
+                                .tooltip(move |w, c| Tooltip::new(detail.clone()).build(w, c)),
+                        )
+                    }),
+            )
+            .when(exists, |r| {
+                let id = p.id.clone();
+                r.child(
+                    btn(
+                        "delete-profile",
+                        "删除配置",
+                        false,
+                        cx,
+                        move |s, w, c| {
+                            s.request_remove(&id, w, c);
+                        },
+                    )
+                    .text_color(palette::rgb(RED)),
+                )
+            });
+        let mut form = col()
+            .w_full()
+            .flex_shrink_0()
+            .gap(px(19.))
+            .child(
+                row().gap(px(10.)).children(
+                    [
+                        (Mode::Single, "database"),
+                        (Mode::Sentinel, "radio-tower"),
+                        (Mode::Cluster, "network"),
+                    ]
+                    .into_iter()
+                    .map(|(mode, icon)| {
+                        let on = mode == p.mode;
+                        let color = if on { BLUE } else { 0xb9c2d1 };
+                        clickable(mode.label(), cx, move |s, _, _| {
+                            s.settings.p.mode = mode;
+                            if mode != Mode::Single {
+                                s.settings.p.ssh = false;
+                            }
+                        })
+                        .flex_1()
+                        .h(px(45.))
+                        .px(px(13.))
+                        .gap(px(9.))
+                        .rounded(px(8.))
+                        .border_1()
+                        .border_color(palette::rgb(if on { 0x517fce } else { LINE }))
+                        .bg(palette::rgb(if on { SELECT } else { PANEL }))
+                        .when(!on, |r| r.hover(|r| r.bg(palette::rgb(0x292e39))))
+                        .child(glyph(icon, 16., color))
+                        .child(label(mode.label()).text_color(palette::rgb(color)))
+                        .child(spacer())
+                        .when(on, |r| r.child(glyph("circle-check", 15., BLUE)))
+                    }),
+                ),
+            )
+            .child(
+                row()
+                    .gap_4()
+                    .child(f.field("name", "连接名称"))
+                    .child(f.field(
+                        "address",
+                        match p.mode {
+                            Mode::Single => "Redis 地址",
+                            Mode::Sentinel => "哨兵地址",
+                            Mode::Cluster => "种子节点地址",
+                        },
+                    )),
+            );
+        if p.mode == Mode::Sentinel {
+            form = form.child(
+                row()
+                    .gap_4()
+                    .child(f.field("service", "服务名称"))
+                    .child(f.field("sentinel_user", "哨兵用户"))
+                    .child(f.field("sentinel_pass", "哨兵密码")),
+            );
+        }
+        form = form
+            .child(
+                row()
+                    .gap_4()
+                    .child(f.field("user", "Redis 用户"))
+                    .child(f.field("password", "Redis 密码"))
+                    .when(p.mode != Mode::Cluster, |r| {
+                        r.child(div().w(px(84.)).child(f.field("db", "默认 DB")))
+                    }),
+            )
+            .child(
+                row()
+                    .gap_2()
+                    .pt_1()
+                    .child(label("安全与连接"))
+                    .child(div().ml_2().h(px(1.)).flex_1().bg(palette::rgb(EDGE))),
+            )
+            .child(
+                row()
+                    .gap_4()
+                    .child(toggle(
+                        "记住密码",
+                        "保存到系统凭据库",
+                        "key-round",
+                        p.remember,
+                        cx,
+                        |p| p.remember = !p.remember,
+                    ))
+                    .child(toggle(
+                        "生产环境",
+                        "连接后默认只读",
+                        "shield-check",
+                        p.production,
+                        cx,
+                        |p| p.production = !p.production,
+                    )),
+            )
+            .child(
+                row()
+                    .gap_4()
+                    .child(toggle(
+                        "TLS",
+                        "校验服务器证书",
+                        "lock-keyhole",
+                        p.tls,
+                        cx,
+                        |p| p.tls = !p.tls,
+                    ))
+                    .when(p.mode == Mode::Single, |r| {
+                        r.child(toggle(
+                            "SSH 隧道",
+                            "通过跳板机访问",
+                            "square-terminal",
+                            p.ssh,
+                            cx,
+                            |p| p.ssh = !p.ssh,
+                        ))
+                    })
+                    .when(p.mode != Mode::Single, |r| r.child(spacer())),
+            );
+        if p.tls {
+            form = form.child(
+                row()
+                    .gap_3()
+                    .child(f.field("ca", "CA 证书"))
+                    .child(f.field("cert", "mTLS 证书"))
+                    .child(f.field("cert_key", "mTLS 私钥")),
+            );
+        }
+        if p.ssh {
+            form = form
+                .child(
+                    row()
+                        .gap_3()
+                        .child(f.field("jump", "SSH 跳板机"))
+                        .child(f.field("ssh_user", "SSH 用户")),
+                )
+                .child(
+                    row()
+                        .gap_3()
+                        .child(f.field("ssh_key", "私钥文件"))
+                        .child(f.field("ssh_password", "密码 / 口令")),
+                )
+                .child(muted("仅连接已在 ~/.ssh/known_hosts 中验证过的跳板机。"));
+        }
+        let actions = row()
+            .w_full()
+            .flex_shrink_0()
+            .mt_2()
+            .pt_4()
+            .border_t_1()
+            .border_color(palette::rgb(EDGE))
+            .gap_2()
+            .child(
+                btn("test", "", false, cx, |s, w, c| s.form_action("test", w, c))
+                    .h(px(35.))
+                    .child(glyph("zap", 14., BLUE))
+                    .child("测试连接"),
+            )
+            .child(spacer())
+            .child(
+                btn("save-profile", "保存配置", false, cx, |s, w, c| {
+                    s.form_action("save", w, c)
+                })
+                .h(px(35.)),
+            )
+            .child(
+                btn(
+                    "connect",
+                    if retry {
+                        "重试连接"
+                    } else if connected {
+                        "重新连接"
+                    } else {
+                        "连接"
+                    },
+                    true,
+                    cx,
+                    |s, w, c| s.form_action("connect", w, c),
+                )
+                .h(px(35.))
+                .px(px(18.))
+                .child(glyph("arrow-right", 15., 0xffffff)),
+            );
+        // Keep feedback and actions visible even when TLS or SSH makes the
+        // fields taller than the available space.
+        col().size_full().items_center().child(
+            col()
+                .size_full()
+                .max_w(px(742.))
+                .pl(px(32.))
+                .pr(px(16.))
+                .py(px(28.))
+                .gap(px(19.))
+                .child(div().flex_shrink_0().pr(px(16.)).child(header))
+                .child(
+                    col()
+                        .id("settings-scroll")
+                        .w_full()
+                        .pr(px(16.))
+                        .flex_shrink(1.)
+                        .overflow_y_scroll()
+                        .track_scroll(&f.scroll)
+                        .child(form),
+                )
+                .child(div().flex_shrink_0().pr(px(16.)).child(actions))
+                .child(Scrollbar::vertical(&f.scroll).mode(ScrollbarMode::Always)),
+        )
+    }
+}
+fn toggle(
+    title: &'static str,
+    hint: &'static str,
+    icon: &'static str,
+    on: bool,
+    cx: &mut Cx,
+    f: fn(&mut Profile),
+) -> Stateful<Div> {
+    clickable(title, cx, move |s, _, _| {
+        let form = &mut s.settings;
+        let (tls, ssh) = (form.p.tls, form.p.ssh);
+        f(&mut form.p);
+        if (!tls && form.p.tls) || (!ssh && form.p.ssh) {
+            form.scroll.scroll_to_bottom();
+        }
+    })
+    .flex_1()
+    .h(px(59.))
+    .px_3()
+    .rounded(px(9.))
+    .border_1()
+    .border_color(palette::rgb(EDGE))
+    .gap(px(10.))
+    .bg(palette::rgb(PANEL))
+    .hover(|r| r.bg(palette::rgb(0x242934)))
+    .child(glyph(icon, 16., if on { BLUE } else { MUTED }))
+    .child(
+        col()
+            .gap(px(3.))
+            .child(label(title))
+            .child(muted(hint).text_size(px(11.))),
+    )
+    .child(spacer())
+    .child(
+        row()
+            .w(px(31.))
+            .h(px(18.))
+            .rounded_full()
+            .px(px(2.))
+            .bg(palette::rgb(if on { 0x467cf0 } else { 0x434b5b }))
+            .when(on, |r| r.justify_end())
+            .child(div().rounded_full().size(px(14.)).bg(palette::rgb(if on {
+                0xffffff
+            } else {
+                0xc5cbd6
+            }))),
+    )
+}

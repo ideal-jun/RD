@@ -142,6 +142,25 @@ impl Store {
         Ok(())
     }
 
+    pub fn update_preferences(&self) -> Result<Option<String>> {
+        Ok(self
+            .0
+            .query_row(
+                "SELECT value FROM preferences WHERE name='update.v1'",
+                [],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
+    pub fn set_update_preferences(&self, value: &str) -> Result<()> {
+        self.0.execute(
+            "INSERT OR REPLACE INTO preferences(name,value) VALUES ('update.v1',?1)",
+            [value],
+        )?;
+        Ok(())
+    }
+
     pub fn language(&self) -> Result<Option<String>> {
         Ok(self
             .0

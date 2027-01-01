@@ -1,7 +1,7 @@
 [Setup]
 AppId=dev.redisdesk.desktop
 AppName=RD
-AppVersion=1.2.1
+AppVersion=1.3.0
 DefaultDirName={localappdata}\Programs\RD
 PrivilegesRequired=lowest
 OutputDir=..\..\dist
@@ -17,6 +17,8 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 [Icons]
 Name: "{userprograms}\RD"; Filename: "{app}\RD.exe"; AppUserModelID: "dev.redisdesk.desktop"
 Name: "{userdesktop}\RD"; Filename: "{app}\RD.exe"; AppUserModelID: "dev.redisdesk.desktop"; Tasks: desktopicon
+[Run]
+Filename: "{app}\RD.exe"; WorkingDir: "{app}"; Flags: nowait; Check: IsAppUpdate
 
 [Code]
 const
@@ -24,6 +26,34 @@ const
   SHCNE_ASSOCCHANGED = $08000000;
   SHCNF_PATHW = $0005;
   SHCNF_FLUSH = $1000;
+
+function OpenProcess(Access: Cardinal; Inherit: Boolean; Pid: Cardinal): THandle;
+  external 'OpenProcess@kernel32.dll stdcall';
+function WaitForSingleObject(Process: THandle; Milliseconds: Cardinal): Cardinal;
+  external 'WaitForSingleObject@kernel32.dll stdcall';
+function CloseHandle(Handle: THandle): Boolean;
+  external 'CloseHandle@kernel32.dll stdcall';
+
+function IsAppUpdate: Boolean;
+begin
+  Result := StrToIntDef(ExpandConstant('{param:RDUPDATE|0}'), 0) > 0;
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Process: THandle;
+begin
+  Result := '';
+  if not IsAppUpdate then Exit;
+  Process := OpenProcess($00100000, False, StrToInt(ExpandConstant('{param:RDUPDATE}')));
+  if Process = 0 then Exit; { Already exited }
+  try
+    if WaitForSingleObject(Process, 30000) <> 0 then
+      Result := 'RD is still running. Close RD and retry.';
+  finally
+    CloseHandle(Process);
+  end;
+end;
 
 procedure NotifyPath(EventId, Flags: Integer; Path: String; Other: Integer);
   external 'SHChangeNotify@shell32.dll stdcall';

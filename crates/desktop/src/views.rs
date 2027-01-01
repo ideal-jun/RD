@@ -24,6 +24,7 @@ mod panels;
 pub(super) use lookup::QuickOpen;
 mod tools;
 mod transfer;
+mod updates;
 pub(super) use members::PageHistory;
 pub(super) use panels::PanelWidths;
 pub(crate) use transfer::DestinationForm;
@@ -1297,6 +1298,9 @@ impl Render for Desk {
                 )
             };
         let root = root.when_some(self.top_menu, |r, m| r.child(self.top_picker(m, cx)));
+        if self.updates.visible {
+            return root.child(self.update_dialog(window, cx));
+        }
         if self.learn.visible() {
             return root;
         }

@@ -20,16 +20,18 @@ RD defaults to Simplified Chinese. Open the gear menu at the top right of Home o
 
 ![RD workspace with a directory tree on the left and an editable Redis hash on the right](docs/screenshots/editor.jpg)
 
-## Download v1.2.1
+## Download v1.3.0
+
+If you use v1.2.1 or earlier, install v1.3.0 manually. For future releases, open **Settings → Software update**. Windows installer users can restart to update.
 
 | Platform | Architecture | Download | Getting started |
 | --- | --- | --- | --- |
-| macOS | Apple Silicon | [DMG](https://github.com/ideal-jun/RD/releases/download/v1.2.1/RD-v1.2.1-macos-arm64.dmg) | Drag RD into Applications. |
-| macOS | Intel | [DMG](https://github.com/ideal-jun/RD/releases/download/v1.2.1/RD-v1.2.1-macos-x86_64.dmg) | Drag RD into Applications. |
-| Windows | x64 | [Installer](https://github.com/ideal-jun/RD/releases/download/v1.2.1/RD-v1.2.1-windows-x86_64-setup.exe) · [Portable ZIP](https://github.com/ideal-jun/RD/releases/download/v1.2.1/RD-v1.2.1-windows-x86_64.zip) | The installer creates a desktop shortcut by default. For the portable version, extract the ZIP and open `RD.exe`. |
-| Linux | x64 | [DEB](https://github.com/ideal-jun/RD/releases/download/v1.2.1/RD-v1.2.1-linux-x86_64.deb) | Run `sudo apt install ./RD-v1.2.1-linux-x86_64.deb` from your download directory. |
+| macOS | Apple Silicon | [DMG](https://github.com/ideal-jun/RD/releases/download/v1.3.0/RD-v1.3.0-macos-arm64.dmg) | Drag RD into Applications. |
+| macOS | Intel | [DMG](https://github.com/ideal-jun/RD/releases/download/v1.3.0/RD-v1.3.0-macos-x86_64.dmg) | Drag RD into Applications. |
+| Windows | x64 | [Installer](https://github.com/ideal-jun/RD/releases/download/v1.3.0/RD-v1.3.0-windows-x86_64-setup.exe) · [Portable ZIP](https://github.com/ideal-jun/RD/releases/download/v1.3.0/RD-v1.3.0-windows-x86_64.zip) | The installer creates a desktop shortcut by default. For the portable version, extract the ZIP and open `RD.exe`. |
+| Linux | x64 | [DEB](https://github.com/ideal-jun/RD/releases/download/v1.3.0/RD-v1.3.0-linux-x86_64.deb) | Run `sudo apt install ./RD-v1.3.0-linux-x86_64.deb` from your download directory. |
 
-[Release notes](https://github.com/ideal-jun/RD/releases/tag/v1.2.1) · [SHA-256 checksums](https://github.com/ideal-jun/RD/releases/download/v1.2.1/SHA256SUMS) · [v1.0.0 platform test report (中文)](docs/release-v1.md)
+[Release notes](https://github.com/ideal-jun/RD/releases/tag/v1.3.0) · [SHA-256 checksums](https://github.com/ideal-jun/RD/releases/download/v1.3.0/SHA256SUMS) · [v1.0.0 platform test report (中文)](docs/release-v1.md)
 
 The macOS releases are signed with Developer ID and notarized by Apple. The Windows builds are unsigned. Your operating system may warn that it cannot verify the publisher. The Linux package was tested on Ubuntu 24.04.
 

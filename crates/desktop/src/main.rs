@@ -46,6 +46,7 @@ mod management;
 mod observe;
 mod rows;
 mod tabs;
+mod update;
 mod views;
 use desk_redis_client::Expiry;
 use key_ops::{ExpiryClock, KeyDialog, Popup, PopupKind};
@@ -265,6 +266,7 @@ enum CatalogChange {
 }
 
 struct Desk {
+    updates: update::Updates,
     runtime: tokio::runtime::Handle,
     live: Workspace,
     parked: std::collections::BTreeMap<u64, Workspace>,
@@ -490,13 +492,9 @@ impl DatabaseView {
     }
 }
 impl Desk {
-    // Include sessions parked on Home and all their inactive DBs. Window
-    // close and the quit shortcut must make the same decision.
-    fn can_exit(&mut self, w: &mut Window, cx: &mut Cx) -> bool {
-        if self.exit_prompt {
-            return false;
-        }
-        let busy = self.catalog_pending.is_some()
+    // Shared by normal exit and update installation, including parked sessions.
+    fn exit_busy(&self) -> bool {
+        self.catalog_pending.is_some()
             || self.sessions().any(|ws| {
                 ws.pending.is_some()
                     || ws.tools.running()
@@ -505,8 +503,13 @@ impl Desk {
                     || ws.consumers.running
                     || ws.journal.pending
                     || ws.console.running.is_some()
-            });
-        if busy {
+            })
+    }
+    fn can_exit(&mut self, w: &mut Window, cx: &mut Cx) -> bool {
+        if self.exit_prompt {
+            return false;
+        }
+        if self.exit_busy() {
             self.fail(tr("操作仍在进行，请先停止或等待完成后再退出"));
             cx.notify();
             return false;
@@ -591,6 +594,7 @@ impl Desk {
                 if view
                     .update_in(cx, |this, w, cx| {
                         this.poll_page(w, cx);
+                        this.poll_updates(cx);
                         if tick != 0
                             && this.busy == 0
                             && this.active.is_some()
@@ -728,6 +732,7 @@ impl Desk {
         })
         .detach();
         let mut d = Self {
+            updates: update::Updates::new(store.as_ref()),
             runtime,
             live,
             parked: Default::default(),

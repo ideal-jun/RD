@@ -176,7 +176,10 @@ impl Desk {
                     cx,
                     |s, w, c| s.show_top(TopMenu::Settings, w, c),
                 )
-                .when(on, |r| r.bg(palette::rgb(SELECT))),
+                .when(on, |r| r.bg(palette::rgb(SELECT)))
+                .when(self.updates.badge().is_some(), |r| {
+                    r.relative().child(dot(RED).absolute().right_0().top_0())
+                }),
                 false,
             )
             .flex_shrink_0()
@@ -287,6 +290,21 @@ impl Desk {
                         },
                     ));
                 }
+                card = card.child(separator()).child(
+                    option(
+                        "software-update",
+                        if desk_core::i18n::is_english() {
+                            "Software update"
+                        } else {
+                            "软件更新"
+                        },
+                        "refresh-cw",
+                        false,
+                        cx,
+                        Desk::open_updates,
+                    )
+                    .when(self.updates.badge().is_some(), |r| r.child(dot(RED))),
+                );
             }
         }
         div()
@@ -376,14 +394,19 @@ impl Desk {
                 |s, w, c| s.show_top(TopMenu::More, w, c),
             ));
         }
-        rail.child(spacer()).child(rail_item(
-            "app-settings",
-            "settings",
-            tr("设置"),
-            self.top_menu == Some(TopMenu::Settings),
-            cx,
-            |s, w, c| s.show_top(TopMenu::Settings, w, c),
-        ))
+        rail.child(spacer()).child(
+            rail_item(
+                "app-settings",
+                "settings",
+                tr("设置"),
+                self.top_menu == Some(TopMenu::Settings),
+                cx,
+                |s, w, c| s.show_top(TopMenu::Settings, w, c),
+            )
+            .when(self.updates.badge().is_some(), |r| {
+                r.relative().child(dot(RED).absolute().right_0().top_0())
+            }),
+        )
     }
     pub(super) fn home_bar(&self, window: &Window, cx: &mut Cx) -> impl IntoElement {
         let actions = row()
@@ -1303,6 +1326,12 @@ impl Desk {
                     .text_color(palette::rgb(AMBER)),
             )
         })
-        .child(format!("{APP_NAME}   {}", env!("CARGO_PKG_VERSION")))
+        .child(
+            clickable("footer-update", cx, Desk::open_updates)
+                .gap_2()
+                .hover(|r| r.text_color(palette::rgb(BLUE)))
+                .child(format!("{APP_NAME}   {}", env!("CARGO_PKG_VERSION")))
+                .when_some(self.updates.badge(), |r, text| r.child(badge(text, BLUE))),
+        )
     }
 }

@@ -147,13 +147,21 @@ jobs:
           pattern: RD-*
           merge-multiple: true
           path: staged
-      - name: Verify assets and publish once
+      - name: Verify release assets
         env:
-          GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
           python3 packaging/release.py verify --tag "$TAG" --output staged
           (cd staged && sha256sum -c SHA256SUMS)
+      - name: Sign update metadata
+        env:
+          RD_UPDATE_SIGNING_KEY: ${{ secrets.RD_UPDATE_SIGNING_KEY }}
+        run: python3 packaging/sign_update.py staged
+      - name: Publish once
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
           notes=(--generate-notes)
           if [[ -f "docs/releases/$TAG.md" ]]; then
             notes=(--notes-file "docs/releases/$TAG.md")

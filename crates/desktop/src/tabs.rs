@@ -270,6 +270,15 @@ impl Desk {
     }
     pub fn key_shortcut(&mut self, event: &KeyDownEvent, w: &mut Window, cx: &mut Cx) {
         let key = event.keystroke.key.as_str();
+        if self.updates.visible && !(event.keystroke.modifiers.alt && key == "f4") {
+            if key == "escape" {
+                self.updates.visible = false;
+                cx.notify();
+            }
+            cx.stop_propagation();
+            w.prevent_default();
+            return;
+        }
         let mods = event.keystroke.modifiers;
         let primary = if cfg!(target_os = "macos") {
             mods.platform

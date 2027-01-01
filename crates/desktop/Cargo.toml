@@ -12,6 +12,9 @@ tokio.workspace = true
 serde_json.workspace = true
 chrono = "0.4"
 desk-core = { path = "../core" }
+desk-updater = { path = "../updater" }
+serde.workspace = true
+async-channel.workspace = true
 desk-session = { path = "../session" }
 desk-redis-client = { path = "../redis_client" }
 base64 = "0.22"

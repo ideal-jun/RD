@@ -49,10 +49,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-latest
-            target: macos-arm64
-          - os: macos-15-intel
-            target: macos-x86_64
           - os: windows-2022
             target: windows-x86_64
           - os: ubuntu-24.04
@@ -61,10 +57,83 @@ jobs:
     with:
       os: ${{ matrix.os }}
       target: ${{ matrix.target }}
-      sign: ${{ needs.preflight.outputs.sign == 'true' && startsWith(matrix.target, 'macos-') }}
+      sign: false
+  # Only these top-level signing jobs receive macos-signing environment secrets.
+  macos-arm64:
+    needs: preflight
+    if: needs.preflight.outputs.build == 'true'
+    uses: ./.github/workflows/desktop-target.yml
+    with:
+      os: macos-latest
+      target: macos-arm64
+      sign: ${{ needs.preflight.outputs.sign == 'true' }}
+  sign-arm64:
+    needs: [preflight, macos-arm64]
+    if: needs.preflight.outputs.sign == 'true' && github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    environment: macos-signing
+    runs-on: macos-latest
+    timeout-minutes: 60
+    env:
+      TARGET: macos-arm64
+    steps: &sign-steps
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: input-${{ env.TARGET }}
+      - name: Validate signing target and unpack app
+        run: |
+          case "$TARGET" in
+            macos-arm64|macos-x86_64) echo "ARCH=${TARGET#macos-}" >> "$GITHUB_ENV" ;;
+            *) exit 1 ;;
+          esac
+          ditto -x -k app.zip dist
+      - name: Developer ID signing and notarization
+        env:
+          MAC_CERT_P12_BASE64: ${{ secrets.MAC_CERT_P12_BASE64 }}
+          MAC_CERT_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
+          ASC_KEY_BASE64: ${{ secrets.ASC_KEY_BASE64 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: bash packaging/macos/sign.sh "$ARCH"
+      - name: Verify signed image and stage package
+        run: |
+          arch="$ARCH"
+          image="dist/RD-$arch.dmg"
+          hdiutil verify "$image"
+          mount=$(mktemp -d)
+          hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$mount" "$image"
+          trap 'hdiutil detach "$mount"' EXIT
+          diff -qr dist/RD.app "$mount/RD.app"
+          codesign --verify --strict --deep "$mount/RD.app"
+          spctl --assess --type execute --verbose=4 "$mount/RD.app"
+          python3 packaging/release.py "macos-$arch" --output staged
+      - uses: actions/upload-artifact@v6
+        with:
+          name: RD-${{ env.TARGET }}
+          path: staged/*.dmg
+          if-no-files-found: error
+  macos-x86_64:
+    needs: preflight
+    if: needs.preflight.outputs.build == 'true'
+    uses: ./.github/workflows/desktop-target.yml
+    with:
+      os: macos-15-intel
+      target: macos-x86_64
+      sign: ${{ needs.preflight.outputs.sign == 'true' }}
+  sign-x86_64:
+    needs: [preflight, macos-x86_64]
+    if: needs.preflight.outputs.sign == 'true' && github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    environment: macos-signing
+    runs-on: macos-latest
+    timeout-minutes: 60
+    env:
+      TARGET: macos-x86_64
+    steps: *sign-steps
   publish:
     if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: desktop
+    needs: [desktop, sign-arm64, sign-x86_64]
     runs-on: ubuntu-24.04
     permissions:
       contents: write

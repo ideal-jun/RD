@@ -94,22 +94,20 @@ impl DataTools {
         }
     }
     pub fn select_key(&mut self, browser: &key_tree::Browser, key: &[u8], range: bool) {
-        if range && let Some(anchor) = &self.anchor {
-            let rows = browser.rows();
-            let at = |name: &[u8]| {
-                rows.iter()
-                    .position(|row| row.count == 0 && browser.key(row) == name)
-            };
-            if let (Some(a), Some(b)) = (at(anchor), at(key)) {
-                self.selecting = true;
-                self.selected.extend(
-                    rows[a.min(b)..=a.max(b)]
-                        .iter()
-                        .filter(|r| r.count == 0)
-                        .map(|r| browser.key(r).to_vec()),
-                );
-                return;
-            }
+        if range
+            && let Some(anchor) = &self.anchor
+            && let (Some(a), Some(b)) = (browser.position(anchor), browser.position(key))
+        {
+            self.selecting = true;
+            self.selected.extend(
+                browser
+                    .rows()
+                    .skip(a.min(b))
+                    .take(a.abs_diff(b) + 1)
+                    .filter(|r| r.count == 0)
+                    .map(|r| browser.key(&r).to_vec()),
+            );
+            return;
         }
         self.toggle(&[key.to_vec()]);
         self.anchor = Some(key.to_vec());

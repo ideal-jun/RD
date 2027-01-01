@@ -764,7 +764,7 @@ impl Desk {
     }
 
     fn key_cell(&self, i: usize, cx: &mut Cx) -> Stateful<Div> {
-        let entry = &self.keys.rows()[i];
+        let entry = &self.keys.row(i);
         let indent = entry.depth.min(5) as f32 * 16.;
         let name = if !self.keys.key(entry).is_empty() && self.keys.label(entry).is_empty() {
             tr("(空段)").into()
@@ -835,14 +835,14 @@ impl Desk {
                 line.child(
                     clickable(format!("select-folder-{i}"), cx, move |s, _, c| {
                         c.stop_propagation();
-                        if let Some(row) = s.live.database.keys.rows().get(i)
+                        if let Some(row) = s.live.database.keys.rows().nth(i)
                             && row.count > 0
-                            && s.live.database.keys.prefix(row) == check
+                            && s.live.database.keys.prefix(&row) == check
                         {
                             s.live
                                 .database
                                 .tools
-                                .toggle(s.live.database.keys.members(row));
+                                .toggle(s.live.database.keys.members(&row));
                         }
                     })
                     .size(px(19.))

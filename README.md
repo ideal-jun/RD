@@ -20,18 +20,18 @@ RD 默认使用简体中文。点击首页右上角或工作区左下角的齿�
 
 ![RD 数据工作区，左侧按目录浏览 Key，右侧查看和编辑 Hash 字段](docs/screenshots/editor.jpg)
 
-## 下载 v1.3.0
+## 下载 v1.3.1
 
-从 v1.2.1 或更早版本升级，请先手动安装 v1.3.0。此后可从 **设置 → 软件更新** 检查并下载新版本。Windows 安装版支持一键重启更新。
+从 v1.2.1 或更早版本升级，请先手动安装 v1.3.1。此后可从 **设置 → 软件更新** 检查并下载新版本。Windows 安装版支持一键重启更新。
 
 | 平台 | 架构 | 下载 | 使用方式 |
 | --- | --- | --- | --- |
-| macOS | Apple Silicon | [DMG](https://github.com/ideal-jun/RD/releases/download/v1.3.0/RD-v1.3.0-macos-arm64.dmg) | 将 RD 拖入「应用程序」 |
-| macOS | Intel | [DMG](https://github.com/ideal-jun/RD/releases/download/v1.3.0/RD-v1.3.0-macos-x86_64.dmg) | 将 RD 拖入「应用程序」 |
-| Windows | x64 | [安装程序](https://github.com/ideal-jun/RD/releases/download/v1.3.0/RD-v1.3.0-windows-x86_64-setup.exe) · [便携 ZIP](https://github.com/ideal-jun/RD/releases/download/v1.3.0/RD-v1.3.0-windows-x86_64.zip) | 安装时默认创建桌面快捷方式，也可解压便携包后打开 `RD.exe` |
-| Linux | x64 | [DEB](https://github.com/ideal-jun/RD/releases/download/v1.3.0/RD-v1.3.0-linux-x86_64.deb) | 在下载目录运行 `sudo apt install ./RD-v1.3.0-linux-x86_64.deb` |
+| macOS | Apple Silicon | [DMG](https://github.com/ideal-jun/RD/releases/download/v1.3.1/RD-v1.3.1-macos-arm64.dmg) | 将 RD 拖入「应用程序」 |
+| macOS | Intel | [DMG](https://github.com/ideal-jun/RD/releases/download/v1.3.1/RD-v1.3.1-macos-x86_64.dmg) | 将 RD 拖入「应用程序」 |
+| Windows | x64 | [安装程序](https://github.com/ideal-jun/RD/releases/download/v1.3.1/RD-v1.3.1-windows-x86_64-setup.exe) · [便携 ZIP](https://github.com/ideal-jun/RD/releases/download/v1.3.1/RD-v1.3.1-windows-x86_64.zip) | 安装时默认创建桌面快捷方式，也可解压便携包后打开 `RD.exe` |
+| Linux | x64 | [DEB](https://github.com/ideal-jun/RD/releases/download/v1.3.1/RD-v1.3.1-linux-x86_64.deb) | 在下载目录运行 `sudo apt install ./RD-v1.3.1-linux-x86_64.deb` |
 
-[发布说明](https://github.com/ideal-jun/RD/releases/tag/v1.3.0) · [SHA-256 校验清单](https://github.com/ideal-jun/RD/releases/download/v1.3.0/SHA256SUMS) · [v1.0.0 平台验收记录](docs/release-v1.md)
+[发布说明](https://github.com/ideal-jun/RD/releases/tag/v1.3.1) · [SHA-256 校验清单](https://github.com/ideal-jun/RD/releases/download/v1.3.1/SHA256SUMS) · [v1.0.0 平台验收记录](docs/release-v1.md)
 
 macOS 发布版使用 Developer ID 签名并通过 Apple 公证。Windows 版未签名。系统可能提示无法验证发布者。Linux 版在 Ubuntu 24.04 上测试。
 

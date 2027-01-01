@@ -21,6 +21,13 @@ if (!$VerifyInstall) { return }
 if (Test-Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\dev.redisdesk.desktop_is1') {
     throw 'Run installer checks on a clean Windows runner'
 }
+$shortcuts = foreach ($folder in 'DesktopDirectory', 'Programs') {
+    Join-Path ([Environment]::GetFolderPath($folder)) 'RD.lnk'
+}
+foreach ($shortcut in $shortcuts) {
+    if (Test-Path -LiteralPath $shortcut) { throw "Existing shortcut: $shortcut" }
+}
+$shell = New-Object -ComObject WScript.Shell
 $dir = Join-Path ([IO.Path]::GetTempPath()) "rd-test-$([guid]::NewGuid())"
 $setup = Resolve-Path 'dist\RD-Setup.exe'
 function Invoke-RDSetup([string]$program, [string[]]$options) {
@@ -30,7 +37,12 @@ function Invoke-RDSetup([string]$program, [string[]]$options) {
 $silent = @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART')
 try {
     foreach ($pass in @('install','reinstall')) {
-        Invoke-RDSetup $setup ($silent + @("/DIR=""$dir""",'/NOICONS'))
+        Invoke-RDSetup $setup ($silent + @("/DIR=""$dir"""))
+        foreach ($shortcut in $shortcuts) {
+            if ($shell.CreateShortcut($shortcut).TargetPath -ne "$dir\RD.exe") {
+                throw "Missing or incorrect shortcut after ${pass}: $shortcut"
+            }
+        }
         if ((Get-FileHash "$dir\RD.exe").Hash -ne (Get-FileHash $binary).Hash) {
             throw "Installed executable differs after $pass"
         }
@@ -42,3 +54,6 @@ try {
     if (Test-Path "$dir\unins000.exe") { Invoke-RDSetup "$dir\unins000.exe" $silent }
 }
 if (Test-Path "$dir\RD.exe") { throw 'Uninstall failed' }
+foreach ($shortcut in $shortcuts) {
+    if (Test-Path -LiteralPath $shortcut) { throw "Shortcut left after uninstall: $shortcut" }
+}
